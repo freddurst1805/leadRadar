@@ -42,6 +42,10 @@
           <span class="nav-label">Discord / Slack</span>
           <span class="nav-kbd">N</span>
         </button>
+        <button class="nav-item" data-view="manual">
+          <span class="nav-icon">↗</span>
+          <span class="nav-label">Accès rapides</span>
+        </button>
         <button class="nav-item" data-view="directory">
           <span class="nav-icon">◈</span>
           <span class="nav-label">Annuaire &amp; Canaux</span>
@@ -285,6 +289,114 @@
               <div id="discord-queries-list" class="queries-list"></div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- VUE 3B : ACCÈS RAPIDES (SOURCES NON AUTOMATISABLES) -->
+      <section class="view" id="view-manual">
+        <div class="section-intro">
+          <div>
+            <h2>Accès rapides — Sources manuelles &amp; prospection</h2>
+            <p class="muted">
+              Toutes les sources qui ne peuvent pas être collectées automatiquement, classées par routine.
+              Les liens s'ouvrent dans ton Chrome principal ; dès que tu repères un besoin, appuie sur <kbd>N</kbd> pour le capturer dans LeadRadar.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-secondary btn-sm" id="btn-reset-daily">Réinitialiser le jour</button>
+            <button class="btn btn-primary btn-sm" id="btn-manual-capture">⚡ Capturer un lead <kbd>N</kbd></button>
+          </div>
+        </div>
+
+        <!-- Routine quotidienne (10-15 min/jour) -->
+        <div class="manual-daily-grid">
+          <div class="card">
+            <div class="card-header-row">
+              <h3>1. Discord &amp; Slack</h3>
+              <span class="badge">5 min/jour</span>
+            </div>
+            <div id="manual-daily-chat" class="quick-links-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3>2. Reddit (trié par New)</h3>
+              <span class="badge">5 min/jour</span>
+            </div>
+            <div id="manual-daily-reddit" class="quick-links-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3>3. Fondateurs &amp; E-commerce</h3>
+              <span class="badge">5 min/jour</span>
+            </div>
+            <div id="manual-daily-communities" class="quick-links-list"></div>
+          </div>
+        </div>
+
+        <!-- Prospection Agences & Startups + Modèles prêts à copier -->
+        <div class="manual-outreach-grid">
+          <div class="card">
+            <div class="card-header-row">
+              <h3>4. Agences web, Marque blanche &amp; Reprises</h3>
+              <span class="badge badge-cat-agency_partner">2× / semaine</span>
+            </div>
+            <p class="muted small" style="margin-top:0">Cible 5 agences le mardi + 5 le jeudi (Design / SEO / Webflow / Framer) et ajoute chaque prise de contact dans ton CRM.</p>
+            <div id="manual-weekly-agencies" class="quick-links-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Modèles d'approche directs (prêts à copier)</h3>
+              <div class="pills" id="outreach-lang-pills">
+                <button class="pill active" data-olang="fr">FR</button>
+                <button class="pill" data-olang="en">EN</button>
+                <button class="pill" data-olang="es">ES</button>
+                <button class="pill" data-olang="pt">PT</button>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div>
+                <div class="card-header-row" style="margin-bottom:6px">
+                  <strong class="small" id="tpl-agency-title">Agence Web / Marque blanche</strong>
+                  <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-agency">Copier</button>
+                </div>
+                <textarea id="tpl-agency-body" rows="6"></textarea>
+              </div>
+              <div>
+                <div class="card-header-row" style="margin-bottom:6px">
+                  <strong class="small" id="tpl-funding-title">CTO Startup (Levée de fonds)</strong>
+                  <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-funding">Copier</button>
+                </div>
+                <textarea id="tpl-funding-body" rows="6"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Setup unique : Plateformes IMAP & Sélectives -->
+        <div class="card">
+          <div class="card-header-row" style="flex-wrap:wrap">
+            <div>
+              <h3>5. Plateformes Freelances, Sélectives &amp; Nearshore (Setup 1 fois → IMAP)</h3>
+              <p class="muted small" style="margin:2px 0 0">Coche chaque plateforme une fois ton profil créé et l'alerte e-mail activée (objectif : 2 par jour sur 10 jours).</p>
+            </div>
+            <div class="btn-row" style="align-items:center">
+              <span class="badge s-high" id="imap-setup-progress">0 / 0 configurées</span>
+              <div class="pills" id="setup-lang-pills">
+                <button class="pill active" data-slang="">Toutes</button>
+                <button class="pill" data-slang="FR">FR</button>
+                <button class="pill" data-slang="EN">EN</button>
+                <button class="pill" data-slang="ES">ES</button>
+                <button class="pill" data-slang="PT">PT</button>
+              </div>
+            </div>
+          </div>
+          <div class="progress-bar" style="margin-bottom:14px">
+            <div class="progress-fill" id="imap-setup-bar" style="width:0%"></div>
+          </div>
+          <div id="manual-setup-imap" class="setup-imap-grid"></div>
         </div>
       </section>
 

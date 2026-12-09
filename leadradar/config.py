@@ -663,6 +663,145 @@ DISCORD_SEARCH_TEMPLATES = [
     {"label": "Besoin d'aide payante / budget", "query": "\"willing to pay\" OR \"looking to hire\" OR \"budget\" OR \"freelancer\""},
 ]
 
+# Accès rapides organisés par routine pour toutes les sources non automatisables
+MANUAL_SOURCES_HUB = {
+    "daily_chat": [
+        {"id": "chat-supabase", "name": "Supabase Discord", "url": "https://discord.com/invite/supabase", "lang": "EN", "note": "#help / RLS / Auth / Edge Functions"},
+        {"id": "chat-lovable", "name": "Lovable Community Hub", "url": "https://community.lovable.app/", "lang": "EN", "note": "Apps IA bloquées en prod"},
+        {"id": "chat-bolt", "name": "Bolt / StackBlitz Discord", "url": "https://discord.com/invite/stackblitz", "lang": "EN", "note": "#help déploiement / Stripe / API"},
+        {"id": "chat-nocodefr", "name": "No-Code France (Slack)", "url": "https://www.nocode-france.fr/", "lang": "FR", "note": "Alertes par mots-clés Slack"},
+    ],
+    "daily_reddit": [
+        {"id": "red-forhire", "name": "r/forhire · New", "url": "https://www.reddit.com/r/forhire/new/", "lang": "EN", "note": "Chercher [Hiring]"},
+        {"id": "red-saas", "name": "r/SaaS · New", "url": "https://www.reddit.com/r/SaaS/new/", "lang": "EN", "note": "Fondateurs & sauvetages IA"},
+        {"id": "red-lovable", "name": "r/lovable · New", "url": "https://www.reddit.com/r/lovable/new/", "lang": "EN", "note": "Sauvetage Vibe-coding"},
+        {"id": "red-boltnew", "name": "r/boltnew · New", "url": "https://www.reddit.com/r/boltnew/new/", "lang": "EN", "note": "Sauvetage Vibe-coding"},
+        {"id": "red-supabase", "name": "r/Supabase · New", "url": "https://www.reddit.com/r/Supabase/new/", "lang": "EN", "note": "RLS, Auth & DB bloquées"},
+        {"id": "red-devfr", "name": "r/developpeurs · New", "url": "https://www.reddit.com/r/developpeurs/new/", "lang": "FR", "note": "Réseau & missions FR"},
+        {"id": "red-proges", "name": "r/programacion · New", "url": "https://www.reddit.com/r/programacion/new/", "lang": "ES", "note": "Réseau & missions ES/LATAM"},
+        {"id": "red-brdev", "name": "r/brdev · New", "url": "https://www.reddit.com/r/brdev/new/", "lang": "PT", "note": "Réseau & freelas PT/BR"},
+    ],
+    "daily_communities": [
+        {"id": "com-ih", "name": "Indie Hackers", "url": "https://www.indiehackers.com/", "lang": "EN", "note": "Fondateurs bootstrapped"},
+        {"id": "com-imfr", "name": "Indie Makers FR", "url": "https://indiemakers.fr/", "lang": "FR", "note": "Créateurs SaaS FR"},
+        {"id": "com-nch", "name": "NoCodeHackers", "url": "https://nocodehackers.es/", "lang": "ES", "note": "Communauté IA + produit ES/LATAM"},
+        {"id": "com-msbr", "name": "Comunidade Micro-SaaS", "url": "https://microsaas.com.br/", "lang": "PT", "note": "Fondateurs Micro-SaaS BR"},
+        {"id": "com-shop", "name": "Shopify Community", "url": "https://community.shopify.com/", "lang": "EN", "note": "Marchands e-commerce avec budget"},
+    ],
+    "weekly_agencies": [
+        {"id": "ag-sortlist", "name": "Sortlist (Agences FR/EU)", "url": "https://www.sortlist.fr/", "lang": "FR", "note": "Cibler agences Design/SEO/Marketing"},
+        {"id": "ag-clutch", "name": "Clutch (Agences Monde)", "url": "https://clutch.co/", "lang": "EN", "note": "Agences 2–50 pers. FR/ES/PT/BR/US"},
+        {"id": "ag-webflow", "name": "Webflow Certified Partners", "url": "https://webflow.com/certified-partners", "lang": "EN", "note": "Studios no-code → besoin backend/API"},
+        {"id": "ag-framer", "name": "Framer Experts", "url": "https://framer.com/experts", "lang": "EN", "note": "Studios design → marque blanche dev"},
+        {"id": "ag-awwwards", "name": "Awwwards Agencies", "url": "https://www.awwwards.com/agencies", "lang": "EN", "note": "Studios créatifs haut de gamme"},
+        {"id": "ag-acquire", "name": "Acquire.com (Reprises SaaS)", "url": "https://acquire.com/", "lang": "EN", "note": "Due diligence & reprise technique"},
+        {"id": "ag-wellfound", "name": "Wellfound (Startups)", "url": "https://wellfound.com/", "lang": "EN", "note": "Filtre Contract + Remote"},
+        {"id": "ag-yc", "name": "YC · Work at a Startup", "url": "https://www.workatastartup.com/", "lang": "EN", "note": "Startups Y Combinator (fuseau US/LATAM)"},
+    ],
+    "setup_imap": [
+        {"id": "im-freework", "name": "Free-Work", "url": "https://www.free-work.com/", "lang": "FR", "note": "Missions IT PME/ETI/Grands comptes"},
+        {"id": "im-maltfr", "name": "Malt France", "url": "https://www.malt.fr/", "lang": "FR", "note": "Profil pointu Audit IA / Legacy"},
+        {"id": "im-comet", "name": "Comet", "url": "https://www.comet.co/", "lang": "FR", "note": "Missions tech seniors FR/EU"},
+        {"id": "im-collective", "name": "Collective.work", "url": "https://www.collective.work/", "lang": "FR", "note": "Collectifs seniors"},
+        {"id": "im-creme", "name": "Crème de la Crème", "url": "https://www.cremedelacreme.io/", "lang": "FR", "note": "ETI & Grands comptes"},
+        {"id": "im-frrep", "name": "FreelanceRepublik", "url": "https://www.freelancerepublik.com/", "lang": "FR", "note": "Missions tech filtrées"},
+        {"id": "im-lehibou", "name": "LeHibou", "url": "https://www.lehibou.com/", "lang": "FR", "note": "Missions B2B / ESN / Grands comptes"},
+        {"id": "im-cherry", "name": "Cherry Pick", "url": "https://www.cherry-pick.io/", "lang": "FR", "note": "Réseau sélectif tech seniors"},
+        {"id": "im-freelancecom", "name": "Freelance.com", "url": "https://www.freelance.com/", "lang": "FR", "note": "Gros volume B2B FR"},
+        {"id": "im-toptal", "name": "Toptal", "url": "https://www.toptal.com/", "lang": "EN", "note": "Réseau sélectif senior (USD)"},
+        {"id": "im-arc", "name": "Arc.dev", "url": "https://arc.dev/", "lang": "EN", "note": "Missions remote seniors US/EU"},
+        {"id": "im-lemon", "name": "Lemon.io", "url": "https://lemon.io/", "lang": "EN", "note": "Startups financées (USD)"},
+        {"id": "im-gun", "name": "Gun.io", "url": "https://gun.io/", "lang": "EN", "note": "Missions directes seniors"},
+        {"id": "im-braintrust", "name": "Braintrust", "url": "https://www.usebraintrust.com/", "lang": "EN", "note": "0 % commission talent (USD)"},
+        {"id": "im-clouddevs", "name": "CloudDevs", "url": "https://clouddevs.com/", "lang": "EN", "note": "Nearshore LATAM → US (USD)"},
+        {"id": "im-revelo", "name": "Revelo", "url": "https://www.revelo.com/", "lang": "EN", "note": "Seniors LATAM/BR → US (USD)"},
+        {"id": "im-contra", "name": "Contra", "url": "https://contra.com/", "lang": "EN", "note": "0 % commission · Studios & SaaS"},
+        {"id": "im-codeable", "name": "Codeable", "url": "https://www.codeable.io/", "lang": "EN", "note": "WordPress/WooCommerce haut de gamme"},
+        {"id": "im-storetasker", "name": "Storetasker", "url": "https://www.storetasker.com/", "lang": "EN", "note": "Shopify haut de gamme"},
+        {"id": "im-supabase", "name": "Supabase Partners", "url": "https://supabase.com/partners", "lang": "EN", "note": "Référencement expert officiel"},
+        {"id": "im-maltes", "name": "Malt España", "url": "https://www.malt.es/", "lang": "ES", "note": "PME & scale-ups Espagne"},
+        {"id": "im-forobeta", "name": "ForoBeta", "url": "https://forobeta.com/", "lang": "ES", "note": "Sections business & projets avancés"},
+        {"id": "im-geekhunter", "name": "GeekHunter", "url": "https://www.geekhunter.com.br/", "lang": "PT", "note": "Tech seniors Brésil"},
+    ],
+}
+
+OUTREACH_TEMPLATES = {
+    "fr": {
+        "agency_title": "Approche Agence Web / Studio (Marque blanche)",
+        "agency_body": (
+            "Bonjour [Prénom],\n\n"
+            "J'ai vu le travail de [Nom de l'agence] sur [projet/spécialité]. "
+            "Je suis développeur web senior full-stack (JS/TS, Node, PHP, Python, APIs, Stripe/Supabase, intégrations IA) "
+            "et j'interviens en marque blanche auprès d'agences quand un projet client demande du sur-mesure, "
+            "un déblocage prod ou un renfort ponctuel.\n\n"
+            "Si ça vous est utile d'avoir un senior fiable sous le coude pour vos prochains pics de charge ou chiffrages techniques, "
+            "ravi d'en parler 10 min cette semaine."
+        ),
+        "funding_title": "Approche CTO / Fondateur (Suite à levée de fonds)",
+        "funding_body": (
+            "Bonjour [Prénom],\n\n"
+            "Bravo pour la levée de [Nom de la startup] ! Sur cette phase, la roadmap accélère souvent plus vite que le recrutement CDI.\n\n"
+            "Je suis développeur web senior full-stack (architecture, APIs, sécurité, intégration IA, reprise de dette) "
+            "et j'interviens en renfort immédiat pour livrer vite et solidifier la prod le temps de structurer l'équipe.\n\n"
+            "Si un sujet technique coince ou attend des bras seniors ce trimestre, dispo pour un échange court de 10 min."
+        ),
+    },
+    "en": {
+        "agency_title": "Web Agency / Studio Outreach (White-Label Backup)",
+        "agency_body": (
+            "Hi [First Name],\n\n"
+            "I liked [Agency Name]'s recent work on [project/specialty]. "
+            "I'm a senior full-stack web engineer (JS/TS, Node, PHP, Python, APIs, Stripe/Supabase, AI integrations; fluent EN/FR/ES/PT, UTC-3) "
+            "and I partner white-label with studios when a client project needs custom backend work, tricky integrations, or a fast production rescue.\n\n"
+            "If having a reliable senior dev on call for overflow or technical scoping sounds useful, happy to do a quick 10-min intro."
+        ),
+        "funding_title": "CTO / Founder Outreach (Post-Funding Round)",
+        "funding_body": (
+            "Hi [First Name],\n\n"
+            "Congrats on [Startup Name]'s funding round! Post-raise roadmaps usually move much faster than full-time hiring.\n\n"
+            "I'm a senior full-stack web engineer (production hardening, APIs, security, legacy cleanup, AI features; UTC-3 overlapping US & EU) "
+            "available for immediate contract bandwidth so your team can ship without waiting months to hire.\n\n"
+            "Open to a brief 10-min chat if any engineering bottleneck is slowing you down this quarter?"
+        ),
+    },
+    "es": {
+        "agency_title": "Contacto Agencia Web / Estudio (Marca blanca)",
+        "agency_body": (
+            "Hola [Nombre],\n\n"
+            "Vi el trabajo de [Nombre de la agencia] en [proyecto/especialidad]. "
+            "Soy desarrollador web senior full-stack (JS/TS, Node, PHP, Python, APIs, Stripe/Supabase e integraciones IA; ES/EN/FR/PT) "
+            "y colaboro en marca blanca con agencias cuando un proyecto requiere backend a medida, integraciones complejas o destrabar producción.\n\n"
+            "Si les sirve tener un senior de confianza de respaldo para picos de trabajo o estimaciones técnicas, encantado de conversar 10 min."
+        ),
+        "funding_title": "Contacto CTO / Fundador (Tras ronda de inversión)",
+        "funding_body": (
+            "Hola [Nombre],\n\n"
+            "¡Felicidades por la ronda de [Nombre de la startup]! En esta etapa el producto suele avanzar más rápido que la contratación interna.\n\n"
+            "Soy desarrollador web senior full-stack (arquitectura, APIs, seguridad, refactorización e IA) con disponibilidad inmediata "
+            "para acelerar entregas críticas y blindar producción mientras arman el equipo.\n\n"
+            "¿Te parece si hablamos 10 min esta semana por si tienen algún cuello de botella técnico?"
+        ),
+    },
+    "pt": {
+        "agency_title": "Abordagem Agência Web / Estúdio (White-label)",
+        "agency_body": (
+            "Olá [Nome],\n\n"
+            "Curti bastante o trabalho da [Nome da agência] em [projeto/especialidade]. "
+            "Sou desenvolvedor web sênior full-stack (JS/TS, Node, PHP, Python, APIs, pagamentos/Supabase e integrações de IA; PT/EN/ES/FR) "
+            "e atuo em parceria white-label com agências quando um projeto precisa de backend sob medida, integrações complexas ou resgate em produção.\n\n"
+            "Se fizer sentido ter um sênior confiável de apoio para picos de demanda ou orçamentos técnicos, topo um papo rápido de 10 min."
+        ),
+        "funding_title": "Abordagem CTO / Founder (Pós-rodada de investimento)",
+        "funding_body": (
+            "Olá [Nome],\n\n"
+            "Parabéns pela rodada da [Nome da startup]! Nessa fase, o roadmap costuma acelerar muito antes das contratações CLT fecharem.\n\n"
+            "Sou desenvolvedor web sênior full-stack (arquitetura, APIs, segurança, performance e IA) com disponibilidade imediata "
+            "para destravar entregas críticas e fortalecer a produção enquanto o time cresce.\n\n"
+            "Faz sentido trocarmos uma ideia de 10 min caso exista algum gargalo técnico prioritário agora?"
+        ),
+    },
+}
+
 DEFAULT_CONFIG = {
     "port": 8780,
     "open_mode": "app",

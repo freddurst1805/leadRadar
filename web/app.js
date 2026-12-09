@@ -29,6 +29,7 @@
     feed: "Fil prioritaire",
     crm: "Pipeline CRM",
     capture: "Capture Discord / Slack / LinkedIn",
+    manual: "Accès rapides — Sources manuelles",
     directory: "Annuaire & Canaux",
     sources: "Sources automatiques & IMAP",
     settings: "Profil, Offres & IA",
@@ -54,6 +55,8 @@
       starred: false,
     },
     dirLang: "",
+    outreachLang: "fr",
+    setupLang: "",
     pollTimer: null,
     wasBusy: false,
   };
@@ -142,6 +145,7 @@
     if (view === "feed") loadLeads();
     if (view === "crm") loadKanban();
     if (view === "capture") loadDirectoryHelpers();
+    if (view === "manual") loadManualHubView();
     if (view === "directory") loadDirectoryView();
     if (view === "sources") loadSourcesView();
     if (view === "settings") loadSettingsView();
@@ -524,6 +528,81 @@
         </div>
         <button class="btn btn-secondary btn-sm" data-copy-dq="${idx}">Copier</button>
       </div>`).join("");
+  }
+
+  function todayKey() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function loadDailyChecks() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("leadradar_daily_checks") || "{}");
+      if (saved.date === todayKey() && saved.ids) return new Set(saved.ids);
+    } catch {}
+    return new Set();
+  }
+
+  function saveDailyChecks(set) {
+    localStorage.setItem("leadradar_daily_checks", JSON.stringify({ date: todayKey(), ids: Array.from(set) }));
+  }
+
+  function loadSetupChecks() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("leadradar_imap_setup") || "[]"));
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveSetupChecks(set) {
+    localStorage.setItem("leadradar_imap_setup", JSON.stringify(Array.from(set)));
+  }
+
+  function renderQuickList(containerSel, items, checkedSet, kind) {
+    const el = $(containerSel);
+    if (!el) return;
+    el.innerHTML = (items || []).map((it) => {
+      const done = checkedSet.has(it.id);
+      return `
+        <div class="quick-link-row ${done ? "is-done" : ""}">
+          <input type="checkbox" data-check-kind="${kind}" data-item-id="${esc(it.id)}" ${done ? "checked" : ""} title="${kind === "setup" ? "Profil créé & alerte IMAP activée" : "Consulté aujourd'hui"}" />
+          <div class="quick-link-info">
+            <a class="quick-link-title" href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.name)} ↗</a>
+            <div class="quick-link-note" title="${esc(it.note || "")}">${esc(it.note || "")}</div>
+          </div>
+          <span class="badge badge-lang">${esc(it.lang)}</span>
+        </div>`;
+    }).join("");
+  }
+
+  function renderOutreachTemplates(templates) {
+    const t = (templates || {})[state.outreachLang] || (templates || {}).fr || {};
+    $("#tpl-agency-title").textContent = t.agency_title || "Agence Web / Marque blanche";
+    $("#tpl-agency-body").value = t.agency_body || "";
+    $("#tpl-funding-title").textContent = t.funding_title || "CTO Startup (Levée de fonds)";
+    $("#tpl-funding-body").value = t.funding_body || "";
+  }
+
+  async function loadManualHubView() {
+    const dir = await ensureDirectoryLoaded();
+    const hub = dir.manual_hub || {};
+    const dailySet = loadDailyChecks();
+    const setupSet = loadSetupChecks();
+
+    renderQuickList("#manual-daily-chat", hub.daily_chat || [], dailySet, "daily");
+    renderQuickList("#manual-daily-reddit", hub.daily_reddit || [], dailySet, "daily");
+    renderQuickList("#manual-daily-communities", hub.daily_communities || [], dailySet, "daily");
+    renderQuickList("#manual-weekly-agencies", hub.weekly_agencies || [], dailySet, "daily");
+    renderOutreachTemplates(dir.outreach_templates || {});
+
+    const allSetup = hub.setup_imap || [];
+    const doneCount = allSetup.filter((x) => setupSet.has(x.id)).length;
+    const pct = allSetup.length ? Math.round((doneCount / allSetup.length) * 100) : 0;
+    $("#imap-setup-progress").textContent = `${doneCount} / ${allSetup.length} configurées (${pct}%)`;
+    $("#imap-setup-bar").style.width = `${pct}%`;
+
+    const filteredSetup = allSetup.filter((x) => !state.setupLang || x.lang === state.setupLang);
+    renderQuickList("#manual-setup-imap", filteredSetup, setupSet, "setup");
   }
 
   async function loadDirectoryView() {
@@ -955,6 +1034,51 @@
         p.classList.add("active");
         state.dirLang = p.dataset.dlang;
         loadDirectoryView();
+      });
+    });
+
+    // Page Accès rapides (sources manuelles)
+    $("#btn-manual-capture").addEventListener("click", () => {
+      switchView("capture");
+      setTimeout(() => $("#cap-body").focus(), 60);
+    });
+    $("#btn-reset-daily").addEventListener("click", () => {
+      saveDailyChecks(new Set());
+      loadManualHubView();
+      toast("Checklist du jour réinitialisée", "ok");
+    });
+    $("#view-manual").addEventListener("change", (e) => {
+      const cb = e.target.closest("input[data-check-kind]");
+      if (!cb) return;
+      const kind = cb.dataset.checkKind;
+      const id = cb.dataset.itemId;
+      if (kind === "daily") {
+        const s = loadDailyChecks();
+        if (cb.checked) s.add(id); else s.delete(id);
+        saveDailyChecks(s);
+      } else if (kind === "setup") {
+        const s = loadSetupChecks();
+        if (cb.checked) s.add(id); else s.delete(id);
+        saveSetupChecks(s);
+      }
+      loadManualHubView();
+    });
+    $$("#outreach-lang-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        $$("#outreach-lang-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        state.outreachLang = p.dataset.olang;
+        if (state.directory) renderOutreachTemplates(state.directory.outreach_templates || {});
+      });
+    });
+    $("#btn-copy-tpl-agency").addEventListener("click", () => copyText($("#tpl-agency-body").value, "Modèle Agence copié !"));
+    $("#btn-copy-tpl-funding").addEventListener("click", () => copyText($("#tpl-funding-body").value, "Modèle CTO Startup copié !"));
+    $$("#setup-lang-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        $$("#setup-lang-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        state.setupLang = p.dataset.slang;
+        loadManualHubView();
       });
     });
 

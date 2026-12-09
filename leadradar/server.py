@@ -21,6 +21,8 @@ from .config import (
     DATA_DIR,
     DISCORD_SEARCH_TEMPLATES,
     EXPORTS_DIR,
+    MANUAL_SOURCES_HUB,
+    OUTREACH_TEMPLATES,
     SLACK_KEYWORDS,
     WEB_DIR,
     ensure_dirs,
@@ -451,6 +453,8 @@ def make_handler(state: AppState):
                     return self._send_json(
                         {
                             "communities": COMMUNITY_DIRECTORY,
+                            "manual_hub": MANUAL_SOURCES_HUB,
+                            "outreach_templates": OUTREACH_TEMPLATES,
                             "slack_keywords": SLACK_KEYWORDS,
                             "discord_searches": DISCORD_SEARCH_TEMPLATES,
                         }

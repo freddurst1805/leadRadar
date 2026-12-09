@@ -317,7 +317,9 @@ class LeadDB:
                     ai_retried = 0,
                     effective_score = heuristic_score,
                     effective_category = heuristic_category
-                WHERE ai_profile_hash IS NOT NULL AND ai_profile_hash != ?
+                WHERE ai_profile_hash IS NOT NULL
+                  AND ai_profile_hash != ?
+                  AND status IN ('new', 'todo')
                 """,
                 (new_profile_hash,),
             )
@@ -335,9 +337,9 @@ class LeadDB:
             rows = conn.execute(
                 """
                 SELECT * FROM leads
-                WHERE (ai_score IS NULL OR ai_profile_hash != ?)
+                WHERE (ai_score IS NULL OR ai_profile_hash IS NULL OR ai_profile_hash != ?)
                   AND ai_retried = 0
-                  AND status != 'ignored'
+                  AND status IN ('new', 'todo')
                   AND (is_manual = 1 OR (published_at >= ? AND heuristic_score >= ?))
                 ORDER BY is_manual DESC, heuristic_score DESC, published_at DESC
                 LIMIT ?
