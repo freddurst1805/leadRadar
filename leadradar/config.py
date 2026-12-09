@@ -708,6 +708,9 @@ MANUAL_SOURCES_HUB = {
         {"id": "chat-nocodefr", "name": "No-Code France (Slack)", "url": "https://www.nocode-france.fr/", "lang": "FR", "note": "Alertes par mots-clés Slack"},
     ],
     "daily_reddit": [
+        {"id": "red-all-8", "name": "★ Les 8 subreddits réunis · New", "url": "https://www.reddit.com/r/forhire+SaaS+lovable+boltnew+Supabase+developpeurs+programacion+brdev/new/", "lang": "ALL", "note": "Un seul fil chronologique combiné (1 clic !)"},
+        {"id": "red-en-pack", "name": "Pack EN · Hiring + SaaS + Sauvetage IA", "url": "https://www.reddit.com/r/forhire+SaaS+lovable+boltnew+Supabase/new/", "lang": "EN", "note": "forhire + SaaS + lovable + boltnew + Supabase"},
+        {"id": "red-lat-pack", "name": "Pack FR / ES / PT · Devs", "url": "https://www.reddit.com/r/developpeurs+programacion+brdev/new/", "lang": "FR", "note": "developpeurs + programacion + brdev"},
         {"id": "red-forhire", "name": "r/forhire · New", "url": "https://www.reddit.com/r/forhire/new/", "lang": "EN", "note": "Chercher [Hiring]"},
         {"id": "red-saas", "name": "r/SaaS · New", "url": "https://www.reddit.com/r/SaaS/new/", "lang": "EN", "note": "Fondateurs & sauvetages IA"},
         {"id": "red-lovable", "name": "r/lovable · New", "url": "https://www.reddit.com/r/lovable/new/", "lang": "EN", "note": "Sauvetage Vibe-coding"},
