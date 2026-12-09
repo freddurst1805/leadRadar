@@ -70,6 +70,9 @@
           <div class="progress-bar hidden" id="ai-progress-wrap">
             <div class="progress-fill" id="ai-progress-fill" style="width:0%"></div>
           </div>
+          <button class="btn btn-danger-ghost btn-sm full-width hidden" id="btn-stop-ai" style="margin-top:8px" title="Interrompre l'analyse IA et libérer la VRAM immédiatement">
+            ■ Stop IA (libérer VRAM)
+          </button>
           <div class="hw-line" id="hw-line"></div>
           <div class="hw-line" id="night-line"></div>
         </div>
@@ -625,6 +628,10 @@
                   <label class="checkbox-inline">
                     <input type="checkbox" id="cfg-auto-analyze" />
                     <span>Lancer automatiquement l'analyse IA après chaque collecte avec nouveautés</span>
+                  </label>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="cfg-quit-when-closed" />
+                    <span>Arrêter LeadRadar et son <code>llama-server</code> quand je ferme la fenêtre (✕)</span>
                   </label>
                   <label class="checkbox-inline">
                     <input type="checkbox" id="cfg-night-enabled" />

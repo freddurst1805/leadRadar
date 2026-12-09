@@ -207,8 +207,10 @@
       const progWrap = $("#ai-progress-wrap");
       const progFill = $("#ai-progress-fill");
 
+      const stopAiBtn = $("#btn-stop-ai");
       if (ai.running) {
         dot.className = "dot busy";
+        if (stopAiBtn) stopAiBtn.classList.remove("hidden");
         const phase = ai.progress?.phase === "brouillons" ? "Brouillons matin" : "Analyse IA";
         title.textContent = `${phase} en cours`;
         if (ai.progress && ai.progress.total) {
@@ -222,6 +224,7 @@
         }
       } else {
         progWrap.classList.add("hidden");
+        if (stopAiBtn) stopAiBtn.classList.add("hidden");
         if (ai.error) {
           dot.className = "dot err";
           title.textContent = "IA en pause";
@@ -730,6 +733,7 @@
       const auto = cfg.automation || {};
       $("#cfg-auto-collect").checked = auto.auto_collect_enabled !== false;
       $("#cfg-auto-analyze").checked = auto.auto_analyze_after_collect !== false;
+      $("#cfg-quit-when-closed").checked = cfg.quit_when_closed !== false;
       $("#cfg-night-enabled").checked = auto.night_mode_enabled !== false;
       $("#cfg-night-time").value = auto.night_time || "03:30";
       $("#cfg-night-drafts").value = auto.night_pregenerate_drafts ?? 10;
@@ -1241,6 +1245,15 @@
         toast(`Erreur raccourci : ${err.message}`, "err");
       }
     });
+    $("#btn-stop-ai").addEventListener("click", async () => {
+      try {
+        await api("/api/analyze/stop", { method: "POST", body: {} });
+        toast("Analyse IA interrompue et VRAM libérée.", "ok");
+        refreshStatus();
+      } catch (err) {
+        toast(`Erreur arrêt IA : ${err.message}`, "err");
+      }
+    });
     $("#btn-shutdown-srv").addEventListener("click", async () => {
       if (!confirm("Arrêter complètement le service LeadRadar en arrière-plan ? (Tu pourras le relancer depuis le raccourci Bureau.)")) return;
       try {
@@ -1289,6 +1302,7 @@
             profile: $("#cfg-profile").value,
             offers: readOffersFromDom(),
             open_mode: $("#cfg-open-mode").value,
+            quit_when_closed: $("#cfg-quit-when-closed").checked,
             min_heuristic_for_llm: Number($("#cfg-min-heur").value || 3),
             auto_refresh_minutes: Number($("#cfg-refresh-min").value || 120),
             max_age_days: Number($("#cfg-max-age").value || 21),
@@ -1382,6 +1396,9 @@
   async function boot() {
     initTheme();
     bindEvents();
+    window.addEventListener("pagehide", () => {
+      try { navigator.sendBeacon("/api/bye"); } catch {}
+    });
     await populateSourceFilter();
     await refreshStatus();
     await loadLeads();

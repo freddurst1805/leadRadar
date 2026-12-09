@@ -72,6 +72,17 @@ def _save_auto_state(data: dict[str, Any]) -> None:
     tmp.replace(AUTO_STATE_PATH)
 
 
+class Presence:
+    """Suit l'activité de la fenêtre navigateur pour arrêter LeadRadar et son llama-server à la fermeture."""
+
+    def __init__(self) -> None:
+        self.last_request: float = time.time()
+        self.bye_at: float | None = None
+
+    def touch(self) -> None:
+        self.last_request = time.time()
+
+
 class AppState:
     """État partagé thread-safe du serveur LeadRadar."""
 
@@ -81,6 +92,7 @@ class AppState:
         self.listen_port = listen_port
         self.db = db or LeadDB()
         self.analyzer = LeadAnalyzer(self.db, self.get_config)
+        self.presence = Presence()
         self.collect_lock = threading.Lock()
         self.nightly_lock = threading.Lock()
         self.last_collect: dict[str, Any] | None = None
@@ -256,6 +268,37 @@ class AppState:
 
         threading.Thread(target=loop, name="leadradar-scheduler", daemon=True).start()
 
+    def start_watchdog(self) -> None:
+        """Arrête proprement LeadRadar + llama-server ~5 s après la fermeture de la fenêtre (si quit_when_closed=True)."""
+
+        def watch():
+            while not self.stopping:
+                time.sleep(1.5)
+                if self.stopping:
+                    return
+                if not self.get_config().get("quit_when_closed", True):
+                    continue
+                bye_at = self.presence.bye_at
+                if bye_at is None:
+                    continue
+                if self.presence.last_request > bye_at:
+                    # Rechargement (F5) ou autre onglet encore actif : on annule la fermeture
+                    self.presence.bye_at = None
+                    continue
+                if self.nightly_lock.locked():
+                    # Ne coupe pas une routine nocturne planifiée en cours
+                    continue
+                if time.time() - bye_at >= 5.0:
+                    log.info("Fenêtre fermée : arrêt de llama-server temporaire et du service LeadRadar")
+                    self.stopping = True
+                    self.analyzer.stopping = True
+                    self.analyzer.stop_current_run()
+                    if self.httpd is not None:
+                        self.httpd.shutdown()
+                    return
+
+        threading.Thread(target=watch, name="leadradar-watchdog", daemon=True).start()
+
 
 def build_briefing_markdown(db: LeadDB, cfg: dict[str, Any], days: int = 3, min_score: int | None = None) -> str:
     threshold = int(min_score if min_score is not None else cfg.get("ai", {}).get("threshold", 7))
@@ -391,6 +434,9 @@ def make_handler(state: AppState):
                 if path == "/api/health":
                     return self._send_json({"ok": True, "app": APP_NAME, "version": VERSION})
 
+                if path.startswith("/api/"):
+                    state.presence.touch()
+
                 if path == "/api/status":
                     cfg = state.get_config()
                     threshold = int(cfg.get("ai", {}).get("threshold", 7))
@@ -469,6 +515,7 @@ def make_handler(state: AppState):
                             "ai": cfg.get("ai", {}),
                             "automation": cfg.get("automation", {}),
                             "open_mode": cfg.get("open_mode", "app"),
+                            "quit_when_closed": bool(cfg.get("quit_when_closed", True)),
                             "imap": _mask_imap(cfg.get("imap") or {}),
                             "auto_refresh_minutes": cfg.get("auto_refresh_minutes", 120),
                             "max_age_days": cfg.get("max_age_days", 21),
@@ -502,6 +549,13 @@ def make_handler(state: AppState):
         def do_POST(self) -> None:
             path = urllib.parse.urlparse(self.path).path
             try:
+                if path == "/api/bye":
+                    state.presence.bye_at = time.time()
+                    self.send_response(204)
+                    self.end_headers()
+                    return
+
+                state.presence.touch()
                 body = self._read_json()
 
                 if path == "/api/collect":
@@ -514,6 +568,10 @@ def make_handler(state: AppState):
                     lead_ids = body.get("lead_ids")
                     started = state.analyzer.start_background(limit=limit, lead_ids=lead_ids)
                     return self._send_json({"started": started, "ai": state.analyzer.status()})
+
+                if path == "/api/analyze/stop":
+                    stopped = state.analyzer.stop_current_run()
+                    return self._send_json({"stopped": stopped, "ai": state.analyzer.status()})
 
                 if path == "/api/run-nightly":
                     started = state.trigger_nightly()
@@ -721,6 +779,8 @@ def make_handler(state: AppState):
                         cfg["offers"] = body["offers"]
                     if "open_mode" in body and body["open_mode"] in ("app", "browser"):
                         cfg["open_mode"] = body["open_mode"]
+                    if "quit_when_closed" in body:
+                        cfg["quit_when_closed"] = bool(body["quit_when_closed"])
                     if "auto_refresh_minutes" in body:
                         cfg["auto_refresh_minutes"] = max(15, int(body["auto_refresh_minutes"]))
                     if "max_age_days" in body:
@@ -805,6 +865,7 @@ def run_server(
     httpd = LeadRadarHTTPServer(("127.0.0.1", listen_port), make_handler(state))
     state.httpd = httpd
     state.start_scheduler()
+    state.start_watchdog()
 
     if not ICON_PATH.exists():
         make_radar_icon(ICON_PATH)

@@ -806,6 +806,7 @@ DEFAULT_CONFIG = {
     "port": 8780,
     "open_mode": "app",
     "browser": "chrome",
+    "quit_when_closed": True,
     "auto_refresh_minutes": 120,
     "max_age_days": 21,
     "min_heuristic_for_llm": 3,

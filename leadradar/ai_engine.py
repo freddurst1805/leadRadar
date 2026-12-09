@@ -329,7 +329,15 @@ class LeadAnalyzer:
         self.last_run: str | None = None
         self._live_check_cache: tuple[float, str, bool] | None = None
         self.stopping = False
+        self.cancel_requested = False
         kill_orphan_engine()
+
+    def stop_current_run(self) -> bool:
+        """Interrompt immédiatement l'analyse IA en cours et coupe llama-server temporaire (sans jamais toucher Ajean 8081)."""
+        was_running = self._run_lock.locked() or (self._proc is not None)
+        self.cancel_requested = True
+        self._stop_own_engine()
+        return was_running
 
     def profile_hash(self) -> str:
         cfg = self.get_cfg()
@@ -410,7 +418,7 @@ class LeadAnalyzer:
                 float(ai.get("temperature", 0.1)),
             )
             deadline = time.time() + 120
-            while time.time() < deadline and not self.stopping:
+            while time.time() < deadline and not self.stopping and not self.cancel_requested:
                 if self._proc.poll() is not None:
                     self._stop_own_engine()
                     raise LLMUnavailable("llama-server s'est arrêté pendant le chargement (voir data/engine.log)")
@@ -421,7 +429,7 @@ class LeadAnalyzer:
                 time.sleep(1.5)
 
             self._stop_own_engine()
-            raise LLMUnavailable("Timeout au démarrage de llama-server")
+            raise LLMUnavailable("Analyse interrompue" if self.cancel_requested else "Timeout au démarrage de llama-server")
 
     def _stop_own_engine(self) -> None:
         with self._engine_lock:
@@ -555,6 +563,7 @@ class LeadAnalyzer:
         ai = cfg.get("ai", {})
         phash = self.profile_hash()
         self.error = None
+        self.cancel_requested = False
 
         if lead_ids:
             todo = [ld for lid in lead_ids if (ld := self.db.get_lead(lid)) is not None]
@@ -581,16 +590,21 @@ class LeadAnalyzer:
                 self.progress = {"done": 0, "total": len(todo), "phase": "qualification"}
 
             for idx in range(0, len(todo), batch_size):
-                if self.stopping:
+                if self.stopping or self.cancel_requested:
                     break
                 batch = todo[idx: idx + batch_size]
                 try:
                     results = self._rate_batch(client, batch)
                 except Exception as e:
+                    if self.cancel_requested or self.stopping:
+                        log.info("Analyse IA interrompue à la demande de l'utilisateur")
+                        break
                     log.warning("Erreur sur un lot IA : %s", e)
                     self.error = str(e)
                     break
 
+                if self.stopping or self.cancel_requested:
+                    break
                 for ld in batch:
                     res = results.get(ld["id"])
                     if res is not None:
@@ -601,17 +615,19 @@ class LeadAnalyzer:
                 self.progress = {"done": min(idx + len(batch), len(todo)), "total": len(todo), "phase": "qualification"}
 
             # Pré-génération des brouillons pour les meilleurs leads chauds du matin (même session GPU !)
-            if pregenerate_drafts > 0 and not self.stopping:
+            if pregenerate_drafts > 0 and not self.stopping and not self.cancel_requested:
                 hot_targets = self.db.get_hot_leads_without_drafts(threshold=threshold, days=5, limit=pregenerate_drafts)
                 if hot_targets:
                     self.progress = {"done": 0, "total": len(hot_targets), "phase": "brouillons"}
                     for idx, ld in enumerate(hot_targets):
-                        if self.stopping:
+                        if self.stopping or self.cancel_requested:
                             break
                         try:
                             self._draft_reply_with_client(client, ld, tone=draft_tone, target_lang="auto")
                             drafts_generated += 1
                         except Exception as e:
+                            if self.cancel_requested or self.stopping:
+                                break
                             log.warning("Erreur pré-génération brouillon %s : %s", ld["id"], e)
                         self.progress = {"done": idx + 1, "total": len(hot_targets), "phase": "brouillons"}
 
@@ -624,12 +640,14 @@ class LeadAnalyzer:
                 "error": self.error,
             }
         except LLMUnavailable as e:
-            self.error = str(e)
-            log.info("Analyse IA reportée : %s", e)
+            if not self.cancel_requested and not self.stopping:
+                self.error = str(e)
+                log.info("Analyse IA reportée : %s", e)
             return {"analyzed": analyzed, "total": len(todo), "drafts_generated": drafts_generated, "engine": None, "error": self.error}
         finally:
             if started_own:
                 self._stop_own_engine()
+            self.cancel_requested = False
 
     def _draft_reply_with_client(
         self,
