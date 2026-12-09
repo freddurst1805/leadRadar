@@ -40,6 +40,19 @@ PLATFORM_LABELS = {
     "bubble.io": ("Bubble", "en", "ai_nocode"),
     "n8n.io": ("n8n", "en", "ai_nocode"),
     "make.com": ("Make", "en", "ai_nocode"),
+    "lehibou.com": ("LeHibou", "fr", "francophone"),
+    "cherry-pick.io": ("Cherry Pick", "fr", "francophone"),
+    "freelance.com": ("Freelance.com", "fr", "francophone"),
+    "codeable.io": ("Codeable", "en", "international"),
+    "storetasker.com": ("Storetasker", "en", "international"),
+    "contra.com": ("Contra", "en", "international"),
+    "usebraintrust.com": ("Braintrust", "en", "international"),
+    "clouddevs.com": ("CloudDevs", "en", "international"),
+    "revelo.com": ("Revelo", "en", "international"),
+    "wellfound.com": ("Wellfound", "en", "international"),
+    "algora.io": ("Algora", "en", "international"),
+    "opire.dev": ("Opire", "en", "international"),
+    "geekhunter.com.br": ("GeekHunter", "pt", "lusophone"),
 }
 
 

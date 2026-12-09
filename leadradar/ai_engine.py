@@ -455,7 +455,7 @@ class LeadAnalyzer:
             "- 7-8 : Opportunité très solide (problème technique réel où une réponse experte peut déboucher sur un audit ou une mission payante).\n"
             "- 4-6 : Intérêt modéré ou besoin encore flou / peu de signe de budget.\n"
             "- 0-3 : Bruit, auto-promo d'un autre développeur ([FOR HIRE], je cherche une mission), question d'étudiant/débutant, ou hors sujet.\n\n"
-            "CATÉGORIES AUTORISÉES : ai_rescue, freelance, audit_legacy, automation_api, agency_partner, discussion.\n"
+            "CATÉGORIES AUTORISÉES : ai_rescue, freelance, audit_legacy, automation_api, agency_partner, funding, bounty_tender, discussion.\n"
             "Réponds UNIQUEMENT en JSON valide respectant exactement le schéma demandé, en FRANÇAIS pour tous les textes explicatifs."
         )
 

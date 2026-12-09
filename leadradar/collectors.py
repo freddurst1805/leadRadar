@@ -36,6 +36,13 @@ ASK_HN_RE = re.compile(
     r"web ?app|website|shopify|n8n|automat\w*|webhook|api)\b",
     re.I,
 )
+FUNDING_RE = re.compile(
+    r"\b(lève|levée de fonds|millions? d['’]euros?|m€|\$\d+\s?[mk]|raises?|raised|funding|series [a-c]|"
+    r"pre-?seed|seed round|secures? \$|secures? €|rodada|capta|levantou|levanta|aporte|milhões|millones|"
+    r"inversión|recauda|recaudó|ronda de)\b",
+    re.I,
+)
+BOUNTY_AMOUNT_RE = re.compile(r"(\$\s?\d[\d,\.]*\s?[kK]?|\d[\d,\.]*\s?(?:USD|EUR|€))")
 
 
 def clean_html(raw: str, limit: int = 2400) -> str:
@@ -489,6 +496,91 @@ def fetch_tabnews(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+# --------------------------------------------------------------------------- BOAMP (API OpenData France) & GitHub Bounties
+
+def fetch_boamp(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres publics web/applicatifs ouverts en France via l'API OpenData officielle du BOAMP."""
+    limit = int(src.get("limit", 25))
+    where = (
+        '(search(objet,"site internet") OR search(objet,"site web") OR search(objet,"application web") '
+        'OR search(objet,"plateforme web") OR search(objet,"refonte du site") OR search(objet,"développement web") '
+        'OR search(objet,"accessibilité numérique") OR search(objet,"portail web")) AND nature="APPEL_OFFRE"'
+    )
+    url = (
+        "https://boamp-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/boamp/records?"
+        f"limit={min(50, limit)}&order_by=dateparution%20DESC&where={urllib.parse.quote(where)}"
+    )
+    rows = (http_get_json(url, timeout=20) or {}).get("results") or []
+    now_iso = utcnow_iso()
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        deadline = r.get("datelimitereponse") or ""
+        if deadline and parse_dt_iso(deadline) < now_iso:
+            continue
+        idweb = str(r.get("idweb") or "")
+        buyer = r.get("nomacheteur") or "Acheteur public"
+        objet = r.get("objet") or ""
+        avis_url = r.get("url_avis") or f"https://www.boamp.fr/pages/avis/?q=idweb:{idweb}"
+        dl_txt = deadline[:10] if deadline else "Non précisée"
+        body = (
+            f"Acheteur public : {buyer}\n"
+            f"Date limite de réponse : {dl_txt}\n"
+            f"Référence BOAMP : {idweb}\n\n"
+            f"Objet du marché : {objet}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=idweb or avis_url,
+                url=avis_url,
+                title=f"[BOAMP] {objet[:240]}",
+                body=body,
+                author=buyer,
+                published_at=parse_dt_iso(r.get("dateparution")),
+                tags=["BOAMP", "Appel d'offres", "FR"],
+                meta={"deadline": dl_txt, "idweb": idweb},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+def fetch_github_bounties(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Issues GitHub ouvertes avec prime financière (Algora / Opire) via l'API GitHub officielle."""
+    q = src.get("query") or 'is:open is:issue label:"💎 Bounty" -"wildcard" -repo:limitlessprojects/Go-Hybrid'
+    limit = int(src.get("limit", 25))
+    url = (
+        "https://api.github.com/search/issues?"
+        f"q={urllib.parse.quote(q)}&sort=updated&order=desc&per_page={min(40, limit)}"
+    )
+    data = http_get_json(url, headers={"Accept": "application/vnd.github+json"}, timeout=20)
+    rows = data.get("items") or []
+    items: list[dict[str, Any]] = []
+    for it in rows[:limit]:
+        title = it.get("title") or ""
+        body_raw = it.get("body") or ""
+        repo = "/".join((it.get("repository_url") or "").split("/")[-2:])
+        amt_m = BOUNTY_AMOUNT_RE.search(f"{title} {body_raw[:500]}")
+        amt = amt_m.group(1) if amt_m else ""
+        prefix = f"[{amt} · {repo}] " if amt else (f"[{repo}] " if repo else "")
+        labels = [l.get("name", "") for l in (it.get("labels") or []) if isinstance(l, dict)]
+        items.append(
+            build_lead(
+                src,
+                external_key=str(it.get("id") or it.get("html_url")),
+                url=it.get("html_url") or "https://github.com",
+                title=f"{prefix}{title}",
+                body=f"Dépôt GitHub : {repo}\n" + clean_html(body_raw, limit=2200),
+                author=(it.get("user") or {}).get("login") or repo,
+                published_at=parse_dt_iso(it.get("updated_at") or it.get("created_at")),
+                tags=["GitHub Bounty", amt] + labels[:4],
+                meta={"repo": repo, "comments": it.get("comments", 0)},
+            )
+        )
+    return items
+
+
 # --------------------------------------------------------------------------- RSS / Atom & Reddit
 
 def _parse_atom_rss_entries(raw: bytes) -> list[dict[str, Any]]:
@@ -547,22 +639,29 @@ def _parse_atom_rss_entries(raw: bytes) -> list[dict[str, Any]]:
 def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
     url = src["url"]
     limit = int(src.get("limit", 25))
+    kw_filter = src.get("keyword_filter")
     raw = http_get(url, timeout=20)
     entries = _parse_atom_rss_entries(raw)
     items: list[dict[str, Any]] = []
-    for e in entries[:limit]:
+    for e in entries:
+        title = e.get("title") or ""
+        body = e.get("body") or ""
+        if kw_filter == "funding" and not FUNDING_RE.search(f"{title}\n{clean_html(body, limit=600)}"):
+            continue
         items.append(
             build_lead(
                 src,
                 external_key=str(e.get("id") or e.get("url")),
                 url=e.get("url") or url,
-                title=e.get("title") or "",
-                body=e.get("body") or "",
+                title=title,
+                body=body,
                 author=e.get("author") or "",
                 published_at=parse_dt_iso(e.get("date")),
                 tags=list(e.get("tags") or []),
             )
         )
+        if len(items) >= limit:
+            break
     return items
 
 
@@ -612,6 +711,8 @@ FETCHERS = {
     "himalayas": fetch_himalayas,
     "arbeitnow": fetch_arbeitnow,
     "tabnews": fetch_tabnews,
+    "boamp": fetch_boamp,
+    "github_bounties": fetch_github_bounties,
     "reddit": fetch_reddit,
     "rss": fetch_rss,
 }

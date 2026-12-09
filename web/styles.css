@@ -446,6 +446,8 @@ textarea { resize: vertical; line-height: 1.5; }
 .badge-cat-audit_legacy { color: var(--amber); background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.3); }
 .badge-cat-automation_api { color: var(--accent); background: var(--accent-bg); border-color: rgba(56, 189, 248, 0.3); }
 .badge-cat-agency_partner { color: #f472b6; background: rgba(244, 114, 182, 0.14); border-color: rgba(244, 114, 182, 0.3); }
+.badge-cat-funding { color: #facc15; background: rgba(250, 204, 21, 0.14); border-color: rgba(250, 204, 21, 0.35); }
+.badge-cat-bounty_tender { color: #2dd4bf; background: rgba(45, 212, 191, 0.14); border-color: rgba(45, 212, 191, 0.35); }
 .badge-status-todo { color: var(--amber); background: var(--amber-bg); }
 .badge-status-replied { color: var(--accent); background: var(--accent-bg); }
 .badge-status-talking, .badge-status-proposal { color: var(--violet); background: var(--violet-bg); }

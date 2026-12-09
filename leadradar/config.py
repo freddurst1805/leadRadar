@@ -357,6 +357,100 @@ DEFAULT_SOURCES = [
         "limit": 25,
         "enabled": True,
     },
+    # --- Appels d'offres publics & Bounties Open-Source payés ---
+    {
+        "id": "boamp-web-fr",
+        "type": "boamp",
+        "name": "BOAMP · Appels d'offres Web & Apps (FR)",
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "bounty-algora-gh",
+        "type": "github_bounties",
+        "name": "GitHub · Bounties Algora (USD)",
+        "query": 'is:open is:issue label:"💎 Bounty" -"wildcard" -repo:limitlessprojects/Go-Hybrid',
+        "lang": "en",
+        "group": "international",
+        "default_category": "bounty_tender",
+        "limit": 20,
+        "enabled": True,
+    },
+    {
+        "id": "bounty-opire-gh",
+        "type": "github_bounties",
+        "name": "GitHub · Bounties Opire (USD)",
+        "query": 'is:open is:issue "opire.dev" in:body',
+        "lang": "en",
+        "group": "international",
+        "default_category": "bounty_tender",
+        "limit": 20,
+        "enabled": True,
+    },
+    # --- Levées de fonds Startups (FR / EU / LATAM / BR — cash frais à contacter sous 48h) ---
+    {
+        "id": "funding-maddyness-fr",
+        "type": "rss",
+        "name": "Maddyness · Levées de fonds (FR)",
+        "url": "https://www.maddyness.com/feed/",
+        "keyword_filter": "funding",
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "funding",
+        "limit": 15,
+        "enabled": True,
+    },
+    {
+        "id": "funding-frenchweb-fr",
+        "type": "rss",
+        "name": "FrenchWeb · Levées de fonds (FR)",
+        "url": "https://www.frenchweb.fr/feed/",
+        "keyword_filter": "funding",
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "funding",
+        "limit": 15,
+        "enabled": True,
+    },
+    {
+        "id": "funding-eustartups-en",
+        "type": "rss",
+        "name": "EU-Startups · Funding Rounds (EU)",
+        "url": "https://www.eu-startups.com/feed/",
+        "keyword_filter": "funding",
+        "lang": "en",
+        "group": "international",
+        "default_category": "funding",
+        "limit": 15,
+        "enabled": True,
+    },
+    {
+        "id": "funding-latamlist-es",
+        "type": "rss",
+        "name": "LatamList · Funding LATAM (ES/EN)",
+        "url": "https://latamlist.com/feed/",
+        "keyword_filter": "funding",
+        "lang": "es",
+        "group": "hispanophone",
+        "default_category": "funding",
+        "limit": 15,
+        "enabled": True,
+    },
+    {
+        "id": "funding-startupsbr-pt",
+        "type": "rss",
+        "name": "Startups.com.br · Rodadas (PT/BR)",
+        "url": "https://startups.com.br/feed/",
+        "keyword_filter": "funding",
+        "lang": "pt",
+        "group": "lusophone",
+        "default_category": "funding",
+        "limit": 15,
+        "enabled": True,
+    },
     # --- Reddit (optionnels — désactivés par défaut car Reddit limite fortement les requêtes RSS sans OAuth) ---
     {
         "id": "reddit-forhire",
@@ -494,6 +588,65 @@ COMMUNITY_DIRECTORY = [
      "mode": "Collecte auto", "tip": "API officielle collectée automatiquement dans LeadRadar."},
     {"name": "Comunidade Micro-SaaS", "url": "https://microsaas.com.br/", "lang": "PT", "group": "Lusophone (PT/BR)",
      "mode": "Manuel / Capture", "tip": "Fondateurs SaaS brésiliens : audits, paiements, scalabilité et IA."},
+    {"name": "GeekHunter", "url": "https://www.geekhunter.com.br/", "lang": "PT", "group": "Lusophone (PT/BR)",
+     "mode": "Alertes e-mail", "tip": "Plateforme tech BR orientée profils confirmés/seniors."},
+    # Agences web & Marque blanche (B2B récurrent)
+    {"name": "Sortlist", "url": "https://www.sortlist.fr/", "lang": "FR", "group": "Agences & Marque Blanche",
+     "mode": "Prospection B2B", "tip": "Filtre les agences Design/SEO/Marketing FR/EU qui manquent d'un dev senior de secours."},
+    {"name": "Clutch", "url": "https://clutch.co/", "lang": "EN", "group": "Agences & Marque Blanche",
+     "mode": "Prospection B2B", "tip": "Annuaire mondial d'agences (FR, ES, PT, BR, US, CA) — vise les structures de 2 à 50 personnes."},
+    {"name": "Webflow Certified Partners", "url": "https://webflow.com/certified-partners", "lang": "EN", "group": "Agences & Marque Blanche",
+     "mode": "Prospection B2B", "tip": "Studios no-code ayant besoin d'un senior en marque blanche pour APIs, auth et backend."},
+    {"name": "Framer Experts", "url": "https://framer.com/experts", "lang": "EN", "group": "Agences & Marque Blanche",
+     "mode": "Prospection B2B", "tip": "Studios design Framer cherchant un partenaire full-stack fiable."},
+    {"name": "Awwwards Agencies", "url": "https://www.awwwards.com/agencies", "lang": "EN", "group": "Agences & Marque Blanche",
+     "mode": "Prospection B2B", "tip": "Studios créatifs haut de gamme cherchant régulièrement du renfort front/full-stack senior."},
+    # Niches sélectives & Partenaires officiels
+    {"name": "Codeable", "url": "https://www.codeable.io/", "lang": "EN", "group": "Niches Sélectives & Partenaires",
+     "mode": "Plateforme sélective", "tip": "WordPress / WooCommerce haut de gamme uniquement — tarifs seniors protégés."},
+    {"name": "Storetasker", "url": "https://www.storetasker.com/", "lang": "EN", "group": "Niches Sélectives & Partenaires",
+     "mode": "Plateforme sélective", "tip": "Réseau sélectif 100 % Shopify — marchands e-commerce avec budget direct."},
+    {"name": "Contra", "url": "https://contra.com/", "lang": "EN", "group": "Niches Sélectives & Partenaires",
+     "mode": "Alertes e-mail", "tip": "Réseau freelance moderne à 0 % de commission, prisé des startups et studios US/EU."},
+    {"name": "Supabase Partners", "url": "https://supabase.com/partners", "lang": "EN", "group": "Niches Sélectives & Partenaires",
+     "mode": "Partenaire officiel", "tip": "Se référencer comme expert Supabase pour capter du flux entrant sur les apps IA/SaaS."},
+    # Nearshore US / LATAM (USD — fuseau UTC-3)
+    {"name": "Braintrust", "url": "https://www.usebraintrust.com/", "lang": "EN", "group": "Nearshore US / LATAM (USD)",
+     "mode": "Alertes e-mail", "tip": "Réseau tech senior 0 % commission côté talent (startups et grands comptes US)."},
+    {"name": "CloudDevs", "url": "https://clouddevs.com/", "lang": "EN", "group": "Nearshore US / LATAM (USD)",
+     "mode": "Alertes e-mail", "tip": "Spécialisé seniors basés en Amérique latine pour clients US/EU (USD)."},
+    {"name": "Revelo", "url": "https://www.revelo.com/", "lang": "EN", "group": "Nearshore US / LATAM (USD)",
+     "mode": "Alertes e-mail", "tip": "Missions long terme payées en USD pour développeurs seniors en LATAM/Brésil."},
+    # Bounties, Appels d'offres & Reprises SaaS
+    {"name": "Algora Bounties", "url": "https://algora.io/", "lang": "EN", "group": "Bounties, Appels d'offres & Reprises",
+     "mode": "Collecte auto", "tip": "Issues GitHub payées en USD collectées automatiquement — souvent un tremplin vers un contrat."},
+    {"name": "Opire", "url": "https://opire.dev/", "lang": "EN", "group": "Bounties, Appels d'offres & Reprises",
+     "mode": "Collecte auto", "tip": "Primes open-source sur issues GitHub collectées automatiquement."},
+    {"name": "BOAMP (Appels d'offres FR)", "url": "https://www.boamp.fr/", "lang": "FR", "group": "Bounties, Appels d'offres & Reprises",
+     "mode": "Collecte auto", "tip": "API OpenData officielle collectée automatiquement (lots web, refonte, accessibilité, maintenance)."},
+    {"name": "Acquire.com", "url": "https://acquire.com/", "lang": "EN", "group": "Bounties, Appels d'offres & Reprises",
+     "mode": "Prospection B2B", "tip": "Acheteurs non-tech de micro-SaaS cherchant due diligence technique et maintenance."},
+    {"name": "LeHibou", "url": "https://www.lehibou.com/", "lang": "FR", "group": "Bounties, Appels d'offres & Reprises",
+     "mode": "Alertes e-mail", "tip": "Missions freelances IT PME/ETI/grands comptes FR."},
+    {"name": "Cherry Pick", "url": "https://www.cherry-pick.io/", "lang": "FR", "group": "Bounties, Appels d'offres & Reprises",
+     "mode": "Alertes e-mail", "tip": "Réseau sélectif de freelances tech seniors FR."},
+    {"name": "Freelance.com", "url": "https://www.freelance.com/", "lang": "FR", "group": "Bounties, Appels d'offres & Reprises",
+     "mode": "Alertes e-mail", "tip": "Gros volume de missions IT B2B & grands comptes FR."},
+    # Startups & Levées de fonds
+    {"name": "Wellfound (ex-AngelList)", "url": "https://wellfound.com/", "lang": "EN", "group": "Startups & Levées de fonds",
+     "mode": "Alertes e-mail", "tip": "Filtre Contract + Remote pour viser les startups en croissance."},
+    {"name": "YC · Work at a Startup", "url": "https://www.workatastartup.com/", "lang": "EN", "group": "Startups & Levées de fonds",
+     "mode": "Manuel / E-mail", "tip": "Startups Y Combinator très réceptives aux seniors autonomes en fuseau US/LATAM."},
+    {"name": "Maddyness (Levées FR)", "url": "https://www.maddyness.com/", "lang": "FR", "group": "Startups & Levées de fonds",
+     "mode": "Collecte auto", "tip": "Flux levées de fonds FR filtré automatiquement — contacte le CTO sous 48h."},
+    {"name": "FrenchWeb (Levées FR)", "url": "https://www.frenchweb.fr/", "lang": "FR", "group": "Startups & Levées de fonds",
+     "mode": "Collecte auto", "tip": "Flux levées de fonds FR filtré automatiquement."},
+    {"name": "EU-Startups (Funding EU)", "url": "https://www.eu-startups.com/", "lang": "EN", "group": "Startups & Levées de fonds",
+     "mode": "Collecte auto", "tip": "Flux levées de fonds européennes filtré automatiquement."},
+    {"name": "LatamList (Funding LATAM)", "url": "https://latamlist.com/", "lang": "ES", "group": "Startups & Levées de fonds",
+     "mode": "Collecte auto", "tip": "Flux levées de fonds LATAM filtré automatiquement."},
+    {"name": "Startups.com.br (Rodadas BR)", "url": "https://startups.com.br/", "lang": "PT", "group": "Startups & Levées de fonds",
+     "mode": "Collecte auto", "tip": "Flux levées de fonds Brésil filtré automatiquement."},
 ]
 
 SLACK_KEYWORDS = (
@@ -578,6 +731,19 @@ DEFAULT_CONFIG = {
             "bubble.io",
             "n8n.io",
             "make.com",
+            "lehibou.com",
+            "cherry-pick.io",
+            "freelance.com",
+            "codeable.io",
+            "storetasker.com",
+            "contra.com",
+            "usebraintrust.com",
+            "clouddevs.com",
+            "revelo.com",
+            "wellfound.com",
+            "algora.io",
+            "opire.dev",
+            "geekhunter.com.br",
         ],
     },
     "sources": DEFAULT_SOURCES,
@@ -609,7 +775,20 @@ def load_config() -> dict:
         raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raw = {}
-    return _deep_merge(DEFAULT_CONFIG, raw)
+    merged = _deep_merge(DEFAULT_CONFIG, raw)
+    # Fusionne automatiquement les nouvelles sources par défaut (par id) sans écraser les réglages existants
+    existing_sources = list(merged.get("sources") or [])
+    known_ids = {s.get("id") for s in existing_sources}
+    added = False
+    for default_src in DEFAULT_SOURCES:
+        if default_src["id"] not in known_ids:
+            existing_sources.append(copy.deepcopy(default_src))
+            known_ids.add(default_src["id"])
+            added = True
+    if added:
+        merged["sources"] = existing_sources
+        save_config(merged)
+    return merged
 
 
 def save_config(cfg: dict) -> None:

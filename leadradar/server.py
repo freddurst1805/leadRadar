@@ -50,6 +50,8 @@ CATEGORY_LABELS_FR = {
     "audit_legacy": "Audit / Legacy / Perf",
     "automation_api": "API / Automatisation",
     "agency_partner": "Agences / Tech Lead",
+    "funding": "Levée de fonds (Startup)",
+    "bounty_tender": "Bounty / Appel d'offres",
     "discussion": "Discussion / Veille",
 }
 

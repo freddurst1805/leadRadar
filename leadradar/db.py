@@ -27,6 +27,8 @@ CATEGORIES = (
     "audit_legacy",
     "automation_api",
     "agency_partner",
+    "funding",
+    "bounty_tender",
     "discussion",
 )
 

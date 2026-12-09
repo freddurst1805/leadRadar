@@ -102,9 +102,13 @@ def score_lead_heuristic(
     text = f"{title}\n{body}".strip()
     lang = detect_language(text, fallback=source_lang or "en")
 
-    # Base selon la nature de la source (un board Jobs part plus haut qu'un forum général)
+    # Base selon la nature de la source (un board Jobs, BOAMP, Bounty ou Levée part plus haut qu'un forum général)
     score = 2
-    if any(k in source_id for k in ("jobs", "hire", "forhire", "freelancer", "hiring", "imap", "remotive", "weworkremotely")):
+    if any(k in source_id for k in ("boamp", "bounty")):
+        score = 7
+    elif "funding" in source_id:
+        score = 6
+    elif any(k in source_id for k in ("jobs", "hire", "forhire", "freelancer", "hiring", "imap", "remotive", "weworkremotely", "getonbrd", "jobicy", "himalayas", "arbeitnow")):
         score = 5
     elif is_manual:
         score = 6
@@ -146,7 +150,13 @@ def score_lead_heuristic(
 
     score = max(0, min(10, score))
 
-    if cat_votes:
+    if "funding" in source_id:
+        category = "funding"
+        signals.insert(0, "Levée de fonds récente")
+    elif any(k in source_id for k in ("boamp", "bounty")):
+        category = "bounty_tender"
+        signals.insert(0, "Appel d'offres public" if "boamp" in source_id else "Bounty payé")
+    elif cat_votes:
         category = max(cat_votes.items(), key=lambda kv: kv[1])[0]
     elif score >= 4:
         category = default_category or "freelance"
