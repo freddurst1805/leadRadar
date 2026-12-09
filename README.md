@@ -1,1 +1,51 @@
-# leadRadar
+# LeadRadar
+
+Radar personnel d'opportunités clients pour développeur web senior multilingue (**FR / EN / ES / PT**).  
+Python 3 (bibliothèque standard + SQLite, zéro dépendance externe) + application web locale moderne (`http://127.0.0.1:8780`).
+
+## Ce que fait LeadRadar
+
+1. **Collecte automatique et conforme** sur les APIs officielles, forums Discourse (`.json`/`.rss`), Hacker News (Algolia), Reddit, TabNews (PT/BR) et flux RSS remote :
+   - **IA, Vibe-Coding & No-Code :** Bubble Jobs, n8n Jobs & Questions, Make Hire a Pro, Cursor Forum, Replit Community, r/lovable, r/boltnew, r/replit, r/Bubble, r/n8n, r/Supabase.
+   - **International (EN) :** Hacker News (*Freelancer / Seeking Freelancer*, *Who is Hiring*, *Ask HN*), r/forhire, r/SaaS, r/Entrepreneur, r/smallbusiness, Remotive, We Work Remotely.
+   - **Francophone (FR) :** r/developpeurs, r/entrepreneurFR (+ alertes IMAP Malt / Free-Work / Comet / Collective / Crème de la Crème / FreelanceRepublik).
+   - **Hispanophone (ES) :** r/programacion, r/devsarg (+ alertes IMAP Malt ES / Get on Brd / ForoBeta).
+   - **Lusophone (PT/BR) :** TabNews API officielle, r/brdev, r/programadores.
+2. **Ingestion d'alertes e-mail (IMAP SSL/TLS)** : branche tes alertes Malt, Free-Work, Comet, Arc.dev, Lemon.io, Toptal, Get on Brd ou ForoBeta directement dans le même fil, sans jamais scraper de page protégée.
+3. **Capture rapide Discord & Slack (100 % conforme aux CGU)** : pas de self-bot risquant de bannir ton compte Discord. Utilise le bouton **+ Capturer Discord / Slack** (raccourci `N`) pour coller un message repéré sur Discord (Supabase, Lovable, Bolt…), Slack (No-Code France) ou LinkedIn → qualification instantanée + brouillon de réponse + ajout au CRM.
+4. **Double scoring intelligent** :
+   - **Heuristique multilingue instantané** (détection FR/EN/ES/PT, signaux d'achat/budget/urgence, pénalité automatique sur les auto-promos `[FOR HIRE]`).
+   - **Qualification IA locale (Ajean / `llama-server`) ou API compatible OpenAI** : réutilise automatiquement Ajean (`http://127.0.0.1:8081/v1`) s'il tourne, ou démarre son propre `llama-server` léger sur un port dédié (`8083`) si VRAM et RAM sont disponibles, puis l'arrête en fin d'analyse.
+5. **Générateur de réponses humaines sur mesure** (3 tons : *Aide gratuite d'abord*, *Audit forfait fixe*, *Approche directe senior* — dans la langue du client : FR, EN, ES ou PT).
+6. **Mini-CRM intégré (Vue Kanban)** : suivi par statut (`À répondre`, `Répondu`, `En discussion`, `Proposition`, `Gagné`), notes privées, date de relance, valeur estimée et statistiques de performance par source.
+7. **Export Briefing du jour** : génération Markdown & JSON (`exports/briefing-du-jour.md`).
+
+## Démarrage rapide
+
+```powershell
+cd C:\wamp64\www\leadRadar
+python leadradar.py
+```
+
+Ou double-clique sur `start.bat`. L'interface s'ouvre sur `http://127.0.0.1:8780`.
+
+### Commandes CLI utiles
+
+```powershell
+pythonw leadradar.py             # Lance le service et ouvre la fenêtre dédiée (mono-instance)
+python leadradar.py --install    # Crée le raccourci Bureau, Menu Démarrer et la tâche nocturne Windows
+python leadradar.py --uninstall  # Retire les raccourcis et la tâche planifiée Windows
+python leadradar.py --nightly    # Lance la routine complète (collecte + IA + brouillons Top 10 + briefing)
+python leadradar.py --fetch      # Collecte immédiate avec résumé par source
+python leadradar.py --analyze    # Qualification IA des leads en attente
+python leadradar.py --export     # Export du briefing dans exports/briefing-du-jour.md
+python leadradar.py --no-open    # Serveur en fond sans ouvrir la fenêtre
+```
+
+### Raccourcis clavier dans l'interface
+
+- `R` : Actualiser toutes les sources
+- `A` : Lancer l'analyse IA
+- `N` : Ouvrir la Capture rapide Discord / Slack / LinkedIn
+- `/` : Rechercher dans les leads
+- `Échap` : Fermer le panneau de détail / modal

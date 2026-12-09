@@ -1,0 +1,20 @@
+# Données locales, base SQLite, logs et profil navigateur
+data/
+exports/
+
+# Configuration locale (peut contenir identifiants IMAP ou clés API)
+config.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.tmp

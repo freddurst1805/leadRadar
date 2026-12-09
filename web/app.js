@@ -1,0 +1,1266 @@
+/* LeadRadar — Application SPA (zéro dépendance externe) */
+(() => {
+  "use strict";
+
+  const CATEGORY_LABELS = {
+    ai_rescue: "Sauvetage IA / No-Code",
+    freelance: "Mission / Freelance",
+    audit_legacy: "Audit / Legacy / Perf",
+    automation_api: "API / Automatisation",
+    agency_partner: "Agences / Tech Lead",
+    discussion: "Discussion",
+  };
+
+  const STATUS_LABELS = {
+    new: "Nouveau",
+    todo: "À répondre",
+    replied: "Répondu",
+    talking: "En discussion",
+    proposal: "Proposition",
+    won: "Gagné",
+    ignored: "Ignoré",
+  };
+
+  const KANBAN_COLS = ["todo", "replied", "talking", "proposal", "won"];
+
+  const VIEW_TITLES = {
+    feed: "Fil prioritaire",
+    crm: "Pipeline CRM",
+    capture: "Capture Discord / Slack / LinkedIn",
+    directory: "Annuaire & Canaux",
+    sources: "Sources automatiques & IMAP",
+    settings: "Profil, Offres & IA",
+  };
+
+  const state = {
+    view: "feed",
+    leads: [],
+    totalLeads: 0,
+    currentLead: null,
+    sources: [],
+    directory: null,
+    statusData: null,
+    filters: {
+      search: "",
+      lang: "",
+      min_score: 6,
+      category: "",
+      source_id: "",
+      days: 7,
+      status: "",
+      sort: "score",
+      starred: false,
+    },
+    dirLang: "",
+    pollTimer: null,
+    wasBusy: false,
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function relTime(isoStr) {
+    if (!isoStr) return "";
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return isoStr;
+    const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (diffSec < 60) return "à l'instant";
+    if (diffSec < 3600) return `il y a ${Math.floor(diffSec / 60)} min`;
+    if (diffSec < 86400) return `il y a ${Math.floor(diffSec / 3600)} h`;
+    const days = Math.floor(diffSec / 86400);
+    if (days < 30) return `il y a ${days} j`;
+    return d.toLocaleDateString("fr-FR");
+  }
+
+  function toast(msg, kind = "") {
+    const el = document.createElement("div");
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    $("#toast-container").appendChild(el);
+    setTimeout(() => el.remove(), 4200);
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+      ...opts,
+      body: opts.body !== undefined && typeof opts.body !== "string" ? JSON.stringify(opts.body) : opts.body,
+    });
+    const ct = res.headers.get("content-type") || "";
+    const data = ct.includes("application/json") ? await res.json() : await res.text();
+    if (!res.ok) {
+      throw new Error((data && data.error) || `Erreur HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  async function copyText(text, successMsg = "Copié dans le presse-papiers") {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(successMsg, "ok");
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast(successMsg, "ok");
+    }
+  }
+
+  // --------------------------------------------------------------------------- Thème & Navigation
+
+  function initTheme() {
+    const saved = localStorage.getItem("leadradar_theme") || "dark";
+    document.documentElement.setAttribute("data-theme", saved);
+    $("#btn-theme-toggle").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      const next = cur === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("leadradar_theme", next);
+    });
+  }
+
+  function switchView(view) {
+    state.view = view;
+    $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+    $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
+    $("#page-title").textContent = VIEW_TITLES[view] || "LeadRadar";
+    $("#kpi-strip").classList.toggle("hidden", view === "settings");
+
+    if (view === "feed") loadLeads();
+    if (view === "crm") loadKanban();
+    if (view === "capture") loadDirectoryHelpers();
+    if (view === "directory") loadDirectoryView();
+    if (view === "sources") loadSourcesView();
+    if (view === "settings") loadSettingsView();
+  }
+
+  // --------------------------------------------------------------------------- Statut global & Polling
+
+  async function refreshStatus() {
+    try {
+      const data = await api("/api/status");
+      state.statusData = data;
+      const st = data.stats || {};
+      const ai = data.ai || {};
+
+      $("#kpi-threshold").textContent = st.threshold ?? 7;
+      $("#kpi-hot").textContent = st.hot ?? 0;
+      $("#kpi-new-high").textContent = st.new_high ?? 0;
+      $("#kpi-today").textContent = st.hot_today ?? 0;
+      $("#kpi-total").textContent = st.total ?? 0;
+      $("#kpi-pipeline").textContent = st.pipeline_active ?? 0;
+      $("#kpi-won").textContent = st.won ?? 0;
+      $("#kpi-ai").textContent = st.ai_scored ?? 0;
+
+      $("#nav-badge-hot").textContent = st.new_high ?? 0;
+      $("#nav-badge-crm").textContent = st.pipeline_active ?? 0;
+
+      const langs = st.by_lang || {};
+      $("#kpi-langs").textContent = ["fr", "en", "es", "pt"]
+        .map((l) => `${l.toUpperCase()}: ${langs[l] || 0}`)
+        .join(" · ");
+
+      const auto = data.automation || {};
+      const pill = $("#collect-status-pill");
+      if (auto.nightly_running) {
+        pill.textContent = "Routine complète en cours…";
+        pill.className = "status-pill busy";
+      } else if (data.collecting) {
+        pill.textContent = "Collecte en cours…";
+        pill.className = "status-pill busy";
+      } else if (data.last_collect) {
+        const lc = data.last_collect;
+        pill.textContent = lc.error
+          ? `Erreur collecte`
+          : `Dernière collecte : +${lc.total_new || 0} nouveaux (${lc.sources_ok || 0} sources OK)`;
+        pill.className = `status-pill ${lc.error ? "" : "ok"}`;
+      } else if (auto.last_nightly_summary) {
+        const ns = auto.last_nightly_summary;
+        pill.textContent = `Briefing matin prêt : ${ns.ai_analyzed || 0} IA · ${ns.drafts_generated || 0} brouillons`;
+        pill.className = "status-pill ok";
+      } else {
+        pill.textContent = "Prêt";
+        pill.className = "status-pill";
+      }
+
+      // Statut IA sidebar
+      const dot = $("#ai-dot");
+      const title = $("#ai-status-title");
+      const detail = $("#ai-status-detail");
+      const progWrap = $("#ai-progress-wrap");
+      const progFill = $("#ai-progress-fill");
+
+      if (ai.running) {
+        dot.className = "dot busy";
+        const phase = ai.progress?.phase === "brouillons" ? "Brouillons matin" : "Analyse IA";
+        title.textContent = `${phase} en cours`;
+        if (ai.progress && ai.progress.total) {
+          const pct = Math.round((ai.progress.done / ai.progress.total) * 100);
+          detail.textContent = `${ai.progress.done} / ${ai.progress.total} (${pct}%)`;
+          progWrap.classList.remove("hidden");
+          progFill.style.width = `${pct}%`;
+        } else {
+          detail.textContent = "Démarrage du modèle…";
+          progWrap.classList.add("hidden");
+        }
+      } else {
+        progWrap.classList.add("hidden");
+        if (ai.error) {
+          dot.className = "dot err";
+          title.textContent = "IA en pause";
+          detail.textContent = ai.error;
+        } else if (ai.live_endpoint_ready) {
+          dot.className = "dot ok";
+          title.textContent = "IA locale prête";
+          detail.textContent = ai.engine || "Connectée";
+        } else {
+          dot.className = "dot";
+          title.textContent = "IA en veille";
+          detail.textContent = ai.engine || "Démarrage auto au clic";
+        }
+      }
+
+      const hw = ai.hardware || {};
+      const hwParts = [];
+      if (hw.vram_free_mb != null) hwParts.push(`VRAM libre : ${(hw.vram_free_mb / 1024).toFixed(1)} Go`);
+      if (hw.ram_avail_mb != null) hwParts.push(`RAM libre : ${(hw.ram_avail_mb / 1024).toFixed(1)} Go`);
+      $("#hw-line").textContent = hwParts.join(" · ");
+
+      const nightLine = $("#night-line");
+      if (nightLine) {
+        nightLine.textContent = auto.night_mode_enabled
+          ? `Mode Nuit : ${auto.night_time || "03:30"}${auto.last_nightly_date ? ` (dernière : ${auto.last_nightly_date})` : ""}`
+          : "Mode Nuit : désactivé";
+      }
+
+      const isBusy = Boolean(data.collecting || ai.running || auto.nightly_running);
+      $("#btn-collect-top").disabled = Boolean(data.collecting);
+      $("#btn-analyze-top").disabled = Boolean(ai.running);
+
+      // Si une collecte ou analyse vient de se terminer, on rafraîchit la vue active
+      if (state.wasBusy && !isBusy) {
+        if (state.view === "feed") loadLeads();
+        if (state.view === "crm") loadKanban();
+        if (state.view === "sources") loadSourcesView();
+        if (state.currentLead) openLeadDrawer(state.currentLead.id, true);
+      }
+      state.wasBusy = isBusy;
+    } catch (e) {
+      console.error("Erreur statut:", e);
+    }
+  }
+
+  // --------------------------------------------------------------------------- Vue Fil Prioritaire
+
+  async function populateSourceFilter() {
+    try {
+      const data = await api("/api/sources");
+      state.sources = data.sources || [];
+      const sel = $("#f-source");
+      const current = sel.value;
+      sel.innerHTML = `<option value="">Toutes sources</option>` +
+        state.sources.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("") +
+        `<option value="manual-capture">Captures Discord / Slack</option>` +
+        `<option value="imap-alerts">Alertes E-mail (IMAP)</option>`;
+      sel.value = current;
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  async function loadLeads() {
+    const f = state.filters;
+    const qs = new URLSearchParams();
+    if (f.min_score > 0) qs.set("min_score", String(f.min_score));
+    if (f.lang) qs.set("lang", f.lang);
+    if (f.category) qs.set("category", f.category);
+    if (f.source_id) qs.set("source_id", f.source_id);
+    if (f.days > 0) qs.set("days", String(f.days));
+    if (f.status) {
+      qs.set("status", f.status);
+      if (f.status === "ignored") qs.set("include_ignored", "1");
+    }
+    if (f.search.trim()) qs.set("search", f.search.trim());
+    if (f.starred) qs.set("starred", "1");
+    qs.set("sort", f.sort);
+    qs.set("limit", "120");
+
+    try {
+      const data = await api(`/api/leads?${qs.toString()}`);
+      state.leads = data.leads || [];
+      state.totalLeads = data.total || 0;
+      renderLeads();
+    } catch (e) {
+      toast(`Erreur chargement leads : ${e.message}`, "err");
+    }
+  }
+
+  function scoreClass(s) {
+    if (s >= 7) return "s-high";
+    if (s >= 5) return "s-med";
+    return "s-low";
+  }
+
+  function renderLeads() {
+    const list = $("#leads-list");
+    $("#feed-count").textContent = `${state.leads.length} affiché(s) sur ${state.totalLeads} opportunité(s) correspondante(s)`;
+
+    if (!state.leads.length) {
+      list.innerHTML = `
+        <div class="empty-state">
+          <p><strong>Aucun lead ne correspond à ces filtres.</strong></p>
+          <p class="small">Essaie de baisser le score minimum (ex. « Tous scores »), d'élargir la période, ou clique sur <strong>Actualiser</strong> pour collecter les sources.</p>
+        </div>`;
+      return;
+    }
+
+    list.innerHTML = state.leads.map((ld) => {
+      const sc = ld.effective_score ?? 0;
+      const isAi = ld.ai_score !== null && ld.ai_score !== undefined;
+      const cat = ld.effective_category || "discussion";
+      const catLabel = CATEGORY_LABELS[cat] || cat;
+      const stBadge = ld.status && ld.status !== "new"
+        ? `<span class="badge badge-status-${esc(ld.status)}">${esc(STATUS_LABELS[ld.status] || ld.status)}</span>`
+        : "";
+      const signals = (ld.heuristic_signals || []).slice(0, 4).map((sig) => {
+        const cls = sig.startsWith("⚠") ? "badge badge-warn" : "badge";
+        return `<span class="${cls}">${esc(sig)}</span>`;
+      }).join("");
+
+      const aiBlock = ld.ai_summary_fr
+        ? `<div class="lead-ai-note"><strong>IA :</strong> ${esc(ld.ai_summary_fr)}${ld.ai_proposed_offer ? ` · <em>${esc(ld.ai_proposed_offer)}</em>` : ""}</div>`
+        : "";
+
+      return `
+        <article class="lead-card ${sc >= 7 ? "is-hot" : ""} ${ld.status === "replied" ? "is-replied" : ""}" data-id="${esc(ld.id)}">
+          <div class="score-col">
+            <div class="score-badge ${scoreClass(sc)}">
+              <span>${sc}</span>
+              <span class="score-tag">${isAi ? "IA" : "auto"}</span>
+            </div>
+          </div>
+          <div class="lead-main">
+            <div class="lead-top">
+              <span class="badge badge-lang">${esc(ld.lang || "en")}</span>
+              <span class="badge badge-cat-${esc(cat)}">${esc(catLabel)}</span>
+              ${stBadge}
+              <span class="muted small">${esc(ld.source_name)}</span>
+              <span class="muted small">· ${esc(relTime(ld.published_at))}</span>
+              ${ld.author ? `<span class="muted small">· ${esc(ld.author)}</span>` : ""}
+            </div>
+            <h3 class="lead-title">${esc(ld.title)}</h3>
+            ${aiBlock}
+            ${ld.body ? `<p class="lead-excerpt">${esc(ld.body.slice(0, 260))}</p>` : ""}
+            <div class="lead-footer">
+              <div class="signals-row">${signals}</div>
+              <div class="lead-quick-actions" data-stop-open="1">
+                <button class="icon-btn ${ld.starred ? "starred" : ""}" data-act="star" data-id="${esc(ld.id)}" title="Favori">★</button>
+                <button class="icon-btn" data-act="todo" data-id="${esc(ld.id)}" title="Mettre dans À répondre">À répondre</button>
+                <button class="icon-btn" data-act="ignore" data-id="${esc(ld.id)}" title="Ignorer">Ignorer</button>
+                <a class="icon-btn" href="${esc(ld.external_url)}" target="_blank" rel="noopener" title="Ouvrir l'original">↗</a>
+              </div>
+            </div>
+          </div>
+        </article>`;
+    }).join("");
+  }
+
+  // --------------------------------------------------------------------------- Vue Kanban CRM
+
+  async function loadKanban() {
+    try {
+      const data = await api("/api/leads?status=pipeline&limit=250&sort=updated");
+      const byStatus = Object.fromEntries(KANBAN_COLS.map((c) => [c, []]));
+      for (const ld of data.leads || []) {
+        if (byStatus[ld.status]) byStatus[ld.status].push(ld);
+      }
+
+      $("#kanban-board").innerHTML = KANBAN_COLS.map((col, colIdx) => {
+        const items = byStatus[col] || [];
+        const prevCol = colIdx > 0 ? KANBAN_COLS[colIdx - 1] : null;
+        const nextCol = colIdx < KANBAN_COLS.length - 1 ? KANBAN_COLS[colIdx + 1] : null;
+        return `
+          <div class="kanban-col">
+            <div class="kanban-col-head">
+              <span>${esc(STATUS_LABELS[col])}</span>
+              <span class="badge">${items.length}</span>
+            </div>
+            ${items.length ? items.map((ld) => `
+              <div class="kanban-card" data-id="${esc(ld.id)}">
+                <div class="lead-top" style="margin-bottom:0">
+                  <span class="badge badge-lang">${esc(ld.lang)}</span>
+                  <span class="badge">${ld.effective_score}/10</span>
+                  ${ld.estimated_value ? `<span class="badge badge-cat-freelance">${esc(ld.estimated_value)}</span>` : ""}
+                </div>
+                <div class="kanban-card-title">${esc(ld.title)}</div>
+                <div class="muted small">${esc(ld.source_name)}${ld.follow_up_date ? ` · Relance : ${esc(ld.follow_up_date)}` : ""}</div>
+                ${ld.notes ? `<div class="small" style="color:var(--text-muted)">${esc(ld.notes.slice(0, 100))}</div>` : ""}
+                <div class="kanban-card-actions" data-stop-open="1">
+                  ${prevCol ? `<button class="icon-btn" data-move="${esc(prevCol)}" data-id="${esc(ld.id)}" title="Étape précédente">←</button>` : `<span></span>`}
+                  <a class="icon-btn" href="${esc(ld.external_url)}" target="_blank" rel="noopener">↗</a>
+                  ${nextCol ? `<button class="icon-btn" data-move="${esc(nextCol)}" data-id="${esc(ld.id)}" title="Étape suivante">→</button>` : `<span></span>`}
+                </div>
+              </div>
+            `).join("") : `<div class="muted small" style="padding:12px 4px">Aucun lead ici</div>`}
+          </div>`;
+      }).join("");
+    } catch (e) {
+      toast(`Erreur CRM : ${e.message}`, "err");
+    }
+  }
+
+  // --------------------------------------------------------------------------- Inspecteur de Lead (Drawer)
+
+  async function openLeadDrawer(leadId, silent = false) {
+    try {
+      const ld = await api(`/api/leads/${leadId}`);
+      state.currentLead = ld;
+
+      const sc = ld.effective_score ?? 0;
+      const isAi = ld.ai_score !== null && ld.ai_score !== undefined;
+      const cat = ld.effective_category || "discussion";
+
+      $("#d-badges").innerHTML = `
+        <span class="badge ${scoreClass(sc)}">Score ${sc}/10 (${isAi ? "IA" : "Heuristique"})</span>
+        <span class="badge badge-lang">${esc(ld.lang || "en")}</span>
+        <span class="badge badge-cat-${esc(cat)}">${esc(CATEGORY_LABELS[cat] || cat)}</span>
+        <span class="badge badge-status-${esc(ld.status)}">${esc(STATUS_LABELS[ld.status] || ld.status)}</span>
+      `;
+      $("#d-title").textContent = ld.title;
+      $("#d-meta").textContent = `${ld.source_name} · ${relTime(ld.published_at)}${ld.author ? " · " + ld.author : ""}`;
+      $("#d-ext-link").href = ld.external_url || "#";
+      $("#d-star-btn").classList.toggle("starred", Boolean(ld.starred));
+      $("#d-body").textContent = ld.body || "(Pas de corps de texte — ouvre le lien original pour voir le fil complet.)";
+
+      $("#d-signals").innerHTML = (ld.heuristic_signals || [])
+        .map((s) => `<span class="badge ${s.startsWith("⚠") ? "badge-warn" : ""}">${esc(s)}</span>`)
+        .join("");
+
+      if (isAi) {
+        $("#d-ai-content").innerHTML = `
+          <div class="ai-grid">
+            <div class="ai-kv"><div class="ai-kv-label">Urgence</div><div class="ai-kv-val">${esc(ld.ai_urgency || "moyenne")}</div></div>
+            <div class="ai-kv"><div class="ai-kv-label">Signal budget</div><div class="ai-kv-val">${esc(ld.ai_budget_signal || "Non précisé")}</div></div>
+          </div>
+          ${ld.ai_summary_fr ? `<p style="margin:0 0 8px"><strong>Résumé :</strong> ${esc(ld.ai_summary_fr)}</p>` : ""}
+          ${ld.ai_why_match ? `<p style="margin:0 0 8px"><strong>Pourquoi toi :</strong> ${esc(ld.ai_why_match)}</p>` : ""}
+          ${ld.ai_proposed_offer ? `<p style="margin:0 0 8px"><strong>Offre conseillée :</strong> ${esc(ld.ai_proposed_offer)}</p>` : ""}
+          ${ld.ai_reply_angle ? `<p style="margin:0"><strong>Angle technique :</strong> ${esc(ld.ai_reply_angle)}</p>` : ""}
+        `;
+      } else {
+        $("#d-ai-content").innerHTML = `
+          <p class="muted small" style="margin:0">
+            Pas encore qualifié par l'IA locale (score heuristique actuel : <strong>${ld.heuristic_score}/10</strong>).
+            Clique sur <strong>Analyser avec l'IA</strong> ci-dessus pour obtenir le diagnostic complet et l'offre recommandée.
+          </p>`;
+      }
+
+      // CRM fields
+      $("#d-crm-status").value = ld.status || "new";
+      $("#d-crm-value").value = ld.estimated_value || "";
+      $("#d-crm-followup").value = ld.follow_up_date || "";
+      $("#d-crm-notes").value = ld.notes || "";
+
+      // Drafts history
+      const drafts = ld.drafts || [];
+      if (drafts.length && !silent) {
+        $("#d-reply-text").value = drafts[0].content;
+        $("#d-reply-engine").textContent = `Dernier brouillon (${drafts[0].engine === "llm" ? "IA" : "modèle"}, ${drafts[0].lang.toUpperCase()})`;
+      } else if (!silent) {
+        $("#d-reply-text").value = "";
+        $("#d-reply-engine").textContent = "";
+      }
+      $("#d-drafts-history").innerHTML = drafts.length
+        ? `<div class="muted small" style="margin-top:4px">Historique des brouillons :</div>` +
+          drafts.map((dr, i) => `
+            <div class="draft-chip" data-draft-idx="${i}">
+              <span>${esc(dr.tone)} · ${esc(dr.lang.toUpperCase())} · ${esc(dr.engine === "llm" ? "IA" : "modèle")}</span>
+              <span class="muted">${esc(relTime(dr.created_at))}</span>
+            </div>`).join("")
+        : "";
+
+      $("#drawer-backdrop").classList.remove("hidden");
+      $("#lead-drawer").classList.remove("hidden");
+    } catch (e) {
+      toast(`Erreur ouverture lead : ${e.message}`, "err");
+    }
+  }
+
+  function closeLeadDrawer() {
+    $("#drawer-backdrop").classList.add("hidden");
+    $("#lead-drawer").classList.add("hidden");
+    state.currentLead = null;
+  }
+
+  // --------------------------------------------------------------------------- Annuaire & Capture helpers
+
+  async function ensureDirectoryLoaded() {
+    if (state.directory) return state.directory;
+    state.directory = await api("/api/directory");
+    return state.directory;
+  }
+
+  async function loadDirectoryHelpers() {
+    const dir = await ensureDirectoryLoaded();
+    $("#slack-keywords-box").value = dir.slack_keywords || "";
+    $("#discord-queries-list").innerHTML = (dir.discord_searches || []).map((q, idx) => `
+      <div class="query-item">
+        <div>
+          <div class="small"><strong>${esc(q.label)}</strong></div>
+          <code>${esc(q.query)}</code>
+        </div>
+        <button class="btn btn-secondary btn-sm" data-copy-dq="${idx}">Copier</button>
+      </div>`).join("");
+  }
+
+  async function loadDirectoryView() {
+    const dir = await ensureDirectoryLoaded();
+    await refreshStatus();
+
+    // Perf par source
+    const perf = (state.statusData && state.statusData.stats && state.statusData.stats.source_perf) || [];
+    $("#source-perf-body").innerHTML = perf.length
+      ? perf.map((r) => `
+          <tr>
+            <td><strong>${esc(r.source_name)}</strong></td>
+            <td>${r.total}</td>
+            <td><span class="badge s-high">${r.hot}</span></td>
+            <td>${r.engaged}</td>
+            <td>${r.won}</td>
+          </tr>`).join("")
+      : `<tr><td colspan="5" class="muted">Lance une collecte pour voir la performance par source.</td></tr>`;
+
+    // Communautés groupées
+    const filtered = (dir.communities || []).filter((c) => !state.dirLang || c.lang === state.dirLang);
+    const groups = {};
+    for (const c of filtered) {
+      (groups[c.group] ||= []).push(c);
+    }
+    $("#directory-groups").innerHTML = Object.entries(groups).map(([gName, items]) => `
+      <div class="dir-group">
+        <h3>${esc(gName)}</h3>
+        <div class="dir-grid">
+          ${items.map((c) => `
+            <div class="dir-card">
+              <div class="dir-card-head">
+                <a class="dir-card-title" href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.name)} ↗</a>
+                <span class="badge badge-lang">${esc(c.lang)}</span>
+              </div>
+              <div><span class="badge">${esc(c.mode)}</span></div>
+              <div class="muted small">${esc(c.tip)}</div>
+            </div>`).join("")}
+        </div>
+      </div>`).join("");
+  }
+
+  // --------------------------------------------------------------------------- Vue Sources & IMAP
+
+  async function loadSourcesView() {
+    try {
+      const data = await api("/api/sources");
+      state.sources = data.sources || [];
+      const tbody = $("#sources-table-body");
+      tbody.innerHTML = state.sources.map((s) => {
+        const run = s.run;
+        let stHtml = `<span class="badge">Jamais lancé</span>`;
+        if (run) {
+          stHtml = run.status === "ok"
+            ? `<span class="badge s-high">OK · ${run.fetched_count} lus (+${run.new_count})</span><div class="muted small">${esc(relTime(run.last_run_at))}</div>`
+            : `<span class="badge badge-warn">Erreur</span><div class="muted small" title="${esc(run.error)}">${esc((run.error || "").slice(0, 60))}</div>`;
+        }
+        const canDelete = s.id.startsWith("custom-");
+        return `
+          <tr>
+            <td><input type="checkbox" class="src-toggle" data-sid="${esc(s.id)}" ${s.enabled ? "checked" : ""} style="width:auto" /></td>
+            <td><strong>${esc(s.name)}</strong><div class="muted small">${esc(s.id)}</div></td>
+            <td><code>${esc(s.type)}</code></td>
+            <td><span class="badge badge-lang">${esc(s.lang || "en")}</span></td>
+            <td>${stHtml}</td>
+            <td>
+              <div class="btn-row">
+                <button class="btn btn-secondary btn-sm src-refresh-one" data-sid="${esc(s.id)}">Collecter</button>
+                ${canDelete ? `<button class="btn btn-danger-ghost btn-sm src-del-one" data-sid="${esc(s.id)}">✕</button>` : ""}
+              </div>
+            </td>
+          </tr>`;
+      }).join("");
+
+      const imap = data.imap || {};
+      $("#imap-enabled").checked = Boolean(imap.enabled);
+      $("#imap-host").value = imap.host || "imap.gmail.com";
+      $("#imap-port").value = imap.port || 993;
+      $("#imap-user").value = imap.username || "";
+      $("#imap-pass").value = "";
+      $("#imap-pwd-hint").textContent = imap.password_set ? "(déjà enregistré)" : "";
+      $("#imap-folder").value = imap.folder || "INBOX";
+      $("#imap-days").value = imap.days_back || 14;
+      $("#imap-senders").value = (imap.allowed_senders || []).join("\n");
+
+      const imapBadge = $("#imap-last-run-badge");
+      if (data.imap_run) {
+        imapBadge.textContent = data.imap_run.status === "ok"
+          ? `OK · ${data.imap_run.fetched_count} lus (+${data.imap_run.new_count})`
+          : `Erreur IMAP`;
+        imapBadge.className = `badge ${data.imap_run.status === "ok" ? "s-high" : "badge-warn"}`;
+      } else {
+        imapBadge.textContent = imap.enabled ? "Activé" : "Non connecté";
+        imapBadge.className = "badge";
+      }
+    } catch (e) {
+      toast(`Erreur sources : ${e.message}`, "err");
+    }
+  }
+
+  // --------------------------------------------------------------------------- Vue Profil, Offres & IA
+
+  function renderOffersEditor(offers) {
+    const wrap = $("#offers-editor");
+    wrap.innerHTML = (offers || []).map((o, i) => `
+      <div class="offer-row" data-offer-idx="${i}">
+        <div class="field-row">
+          <input type="text" class="offer-name" value="${esc(o.name || "")}" placeholder="Nom de l'offre" />
+          <select class="offer-cat" style="max-width:190px">
+            ${Object.entries(CATEGORY_LABELS).map(([k, lbl]) => `<option value="${k}" ${o.category === k ? "selected" : ""}>${esc(lbl)}</option>`).join("")}
+          </select>
+          <button type="button" class="btn btn-danger-ghost btn-sm offer-del" style="max-width:42px">✕</button>
+        </div>
+        <textarea class="offer-pitch" rows="2" placeholder="Pitch court de l'offre…">${esc(o.pitch || "")}</textarea>
+      </div>`).join("");
+  }
+
+  async function loadSettingsView() {
+    try {
+      const cfg = await api("/api/config");
+      $("#cfg-profile").value = cfg.profile || "";
+      renderOffersEditor(cfg.offers || []);
+
+      const ai = cfg.ai || {};
+      const auto = cfg.automation || {};
+      $("#cfg-auto-collect").checked = auto.auto_collect_enabled !== false;
+      $("#cfg-auto-analyze").checked = auto.auto_analyze_after_collect !== false;
+      $("#cfg-night-enabled").checked = auto.night_mode_enabled !== false;
+      $("#cfg-night-time").value = auto.night_time || "03:30";
+      $("#cfg-night-drafts").value = auto.night_pregenerate_drafts ?? 10;
+      $("#cfg-open-mode").value = cfg.open_mode || "app";
+      $("#cfg-ai-enabled").checked = ai.enabled !== false;
+      $("#cfg-ai-url").value = ai.url || "";
+      $("#cfg-ai-model").value = ai.model || "local";
+      $("#cfg-ai-key").value = ai.api_key || "";
+      $("#cfg-ai-autostart").checked = Boolean(ai.auto_start_engine);
+      $("#cfg-ai-preset").value = ai.engine_preset || "";
+      $("#cfg-ai-threshold").value = ai.threshold ?? 7;
+      $("#cfg-min-heur").value = cfg.min_heuristic_for_llm ?? 3;
+      $("#cfg-min-vram").value = ai.min_free_vram_mb ?? 19000;
+      $("#cfg-min-ram").value = ai.min_free_ram_mb ?? 6000;
+      $("#cfg-refresh-min").value = cfg.auto_refresh_minutes ?? 90;
+      $("#cfg-max-age").value = cfg.max_age_days ?? 21;
+    } catch (e) {
+      toast(`Erreur config : ${e.message}`, "err");
+    }
+  }
+
+  // --------------------------------------------------------------------------- Export Briefing
+
+  async function openExportModal() {
+    $("#export-modal").classList.remove("hidden");
+    await reloadExportPreview();
+  }
+
+  async function reloadExportPreview() {
+    const days = $("#exp-days").value;
+    const min = $("#exp-min").value;
+    $("#exp-download-btn").href = `/api/export?days=${days}&min=${min}&download=1`;
+    $("#exp-preview").value = "Génération…";
+    try {
+      const md = await api(`/api/export?days=${days}&min=${min}&format=md`);
+      $("#exp-preview").value = md;
+    } catch (e) {
+      $("#exp-preview").value = `Erreur : ${e.message}`;
+    }
+  }
+
+  // --------------------------------------------------------------------------- Actions & Événements
+
+  async function triggerCollect(sourceIds = null) {
+    try {
+      const res = await api("/api/collect", { method: "POST", body: sourceIds ? { source_ids: sourceIds } : {} });
+      toast(res.started ? "Collecte lancée en arrière-plan…" : "Une collecte est déjà en cours.", "ok");
+      state.wasBusy = true;
+      await refreshStatus();
+    } catch (e) {
+      toast(`Erreur collecte : ${e.message}`, "err");
+    }
+  }
+
+  async function triggerAnalyze(leadIds = null) {
+    try {
+      const res = await api("/api/analyze", { method: "POST", body: leadIds ? { lead_ids: leadIds } : {} });
+      toast(res.started ? "Analyse IA démarrée…" : "Analyse IA déjà en cours ou désactivée.", res.started ? "ok" : "");
+      state.wasBusy = true;
+      await refreshStatus();
+    } catch (e) {
+      toast(`Erreur analyse IA : ${e.message}`, "err");
+    }
+  }
+
+  function bindEvents() {
+    // Nav
+    $$(".nav-item").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+
+    // Topbar
+    $("#btn-collect-top").addEventListener("click", () => triggerCollect());
+    $("#btn-analyze-top").addEventListener("click", () => triggerAnalyze());
+    $("#btn-capture-top").addEventListener("click", () => {
+      switchView("capture");
+      setTimeout(() => $("#cap-body").focus(), 60);
+    });
+    $("#btn-export-top").addEventListener("click", openExportModal);
+
+    // KPI shortcuts
+    $$(".kpi-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const k = card.dataset.kpi;
+        if (k === "pipeline") {
+          switchView("crm");
+          return;
+        }
+        if (k === "hot") {
+          state.filters.min_score = (state.statusData?.stats?.threshold) || 7;
+          state.filters.status = "new";
+          state.filters.days = 7;
+        } else if (k === "today") {
+          state.filters.min_score = (state.statusData?.stats?.threshold) || 7;
+          state.filters.status = "";
+          state.filters.days = 1;
+        } else if (k === "ai") {
+          state.filters.min_score = 0;
+          state.filters.status = "";
+          state.filters.days = 30;
+        }
+        syncFilterControls();
+        switchView("feed");
+      });
+    });
+
+    // Filtres feed
+    let searchDebounce = null;
+    $("#f-search").addEventListener("input", (e) => {
+      state.filters.search = e.target.value;
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(loadLeads, 220);
+    });
+    $$("#f-lang-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        $$("#f-lang-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        state.filters.lang = p.dataset.lang;
+        loadLeads();
+      });
+    });
+    $("#f-min-score").addEventListener("change", (e) => { state.filters.min_score = Number(e.target.value); loadLeads(); });
+    $("#f-category").addEventListener("change", (e) => { state.filters.category = e.target.value; loadLeads(); });
+    $("#f-source").addEventListener("change", (e) => { state.filters.source_id = e.target.value; loadLeads(); });
+    $("#f-days").addEventListener("change", (e) => { state.filters.days = Number(e.target.value); loadLeads(); });
+    $("#f-status").addEventListener("change", (e) => { state.filters.status = e.target.value; loadLeads(); });
+    $("#f-sort").addEventListener("change", (e) => { state.filters.sort = e.target.value; loadLeads(); });
+    $("#f-starred-btn").addEventListener("click", () => {
+      state.filters.starred = !state.filters.starred;
+      $("#f-starred-btn").classList.toggle("starred", state.filters.starred);
+      loadLeads();
+    });
+    $("#btn-reset-filters").addEventListener("click", () => {
+      state.filters = { search: "", lang: "", min_score: 0, category: "", source_id: "", days: 7, status: "", sort: "score", starred: false };
+      syncFilterControls();
+      loadLeads();
+    });
+
+    // Click sur les cartes leads (délégation)
+    $("#leads-list").addEventListener("click", async (e) => {
+      const actBtn = e.target.closest("[data-act]");
+      if (actBtn) {
+        e.stopPropagation();
+        const id = actBtn.dataset.id;
+        const act = actBtn.dataset.act;
+        const lead = state.leads.find((x) => x.id === id);
+        if (!lead) return;
+        const patch = act === "star" ? { starred: !lead.starred }
+          : act === "todo" ? { status: "todo" }
+          : act === "ignore" ? { status: "ignored" } : null;
+        if (patch) {
+          await api(`/api/leads/${id}`, { method: "PATCH", body: patch });
+          toast(act === "ignore" ? "Lead ignoré" : act === "todo" ? "Ajouté à « À répondre »" : "Mis à jour", "ok");
+          loadLeads();
+          refreshStatus();
+        }
+        return;
+      }
+      if (e.target.closest("[data-stop-open]")) return;
+      const card = e.target.closest(".lead-card");
+      if (card) openLeadDrawer(card.dataset.id);
+    });
+
+    // Click sur les cartes Kanban
+    $("#kanban-board").addEventListener("click", async (e) => {
+      const mv = e.target.closest("[data-move]");
+      if (mv) {
+        e.stopPropagation();
+        await api(`/api/leads/${mv.dataset.id}`, { method: "PATCH", body: { status: mv.dataset.move } });
+        loadKanban();
+        refreshStatus();
+        return;
+      }
+      if (e.target.closest("[data-stop-open]")) return;
+      const card = e.target.closest(".kanban-card");
+      if (card) openLeadDrawer(card.dataset.id);
+    });
+
+    // Drawer events
+    $("#d-close-btn").addEventListener("click", closeLeadDrawer);
+    $("#drawer-backdrop").addEventListener("click", closeLeadDrawer);
+    $("#d-star-btn").addEventListener("click", async () => {
+      if (!state.currentLead) return;
+      const next = !state.currentLead.starred;
+      await api(`/api/leads/${state.currentLead.id}`, { method: "PATCH", body: { starred: next } });
+      await openLeadDrawer(state.currentLead.id, true);
+      if (state.view === "feed") loadLeads();
+    });
+    $("#d-analyze-one-btn").addEventListener("click", () => {
+      if (state.currentLead) triggerAnalyze([state.currentLead.id]);
+    });
+    $("#d-gen-reply-btn").addEventListener("click", async () => {
+      if (!state.currentLead) return;
+      const btn = $("#d-gen-reply-btn");
+      btn.disabled = true;
+      btn.textContent = "Génération…";
+      try {
+        const res = await api(`/api/leads/${state.currentLead.id}/draft-reply`, {
+          method: "POST",
+          body: { tone: $("#d-reply-tone").value, lang: $("#d-reply-lang").value },
+        });
+        $("#d-reply-text").value = res.draft.content;
+        $("#d-reply-engine").textContent = `Généré via ${res.draft.engine === "llm" ? "IA locale" : "modèle intelligent"} (${res.draft.lang.toUpperCase()})`;
+        await openLeadDrawer(state.currentLead.id, true);
+      } catch (e) {
+        toast(`Erreur génération : ${e.message}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Générer";
+      }
+    });
+    $("#d-copy-reply-btn").addEventListener("click", () => {
+      const txt = $("#d-reply-text").value.trim();
+      if (!txt) return toast("Génère ou écris d'abord une réponse.");
+      copyText(txt, "Réponse copiée !");
+    });
+    $("#d-copy-mark-btn").addEventListener("click", async () => {
+      if (!state.currentLead) return;
+      const txt = $("#d-reply-text").value.trim();
+      if (txt) await copyText(txt, "Réponse copiée et lead marqué « Répondu » !");
+      await api(`/api/leads/${state.currentLead.id}`, { method: "PATCH", body: { status: "replied" } });
+      $("#d-crm-status").value = "replied";
+      await openLeadDrawer(state.currentLead.id, true);
+      if (state.view === "feed") loadLeads();
+      if (state.view === "crm") loadKanban();
+      refreshStatus();
+    });
+    $("#d-drafts-history").addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-draft-idx]");
+      if (!chip || !state.currentLead) return;
+      const dr = (state.currentLead.drafts || [])[Number(chip.dataset.draftIdx)];
+      if (dr) {
+        $("#d-reply-text").value = dr.content;
+        $("#d-reply-engine").textContent = `Brouillon du ${relTime(dr.created_at)} (${dr.lang.toUpperCase()})`;
+      }
+    });
+    $("#d-save-crm-btn").addEventListener("click", async () => {
+      if (!state.currentLead) return;
+      await api(`/api/leads/${state.currentLead.id}`, {
+        method: "PATCH",
+        body: {
+          status: $("#d-crm-status").value,
+          estimated_value: $("#d-crm-value").value,
+          follow_up_date: $("#d-crm-followup").value,
+          notes: $("#d-crm-notes").value,
+        },
+      });
+      toast("Suivi CRM enregistré", "ok");
+      await openLeadDrawer(state.currentLead.id, true);
+      if (state.view === "feed") loadLeads();
+      if (state.view === "crm") loadKanban();
+      refreshStatus();
+    });
+    $("#d-delete-btn").addEventListener("click", async () => {
+      if (!state.currentLead) return;
+      if (!confirm("Supprimer définitivement ce lead de la base locale ?")) return;
+      await api(`/api/leads/${state.currentLead.id}`, { method: "DELETE" });
+      closeLeadDrawer();
+      toast("Lead supprimé", "ok");
+      if (state.view === "feed") loadLeads();
+      if (state.view === "crm") loadKanban();
+      refreshStatus();
+    });
+
+    // Capture Discord/Slack form
+    $("#capture-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api("/api/leads/capture", {
+          method: "POST",
+          body: {
+            source_name: $("#cap-source").value,
+            lang: $("#cap-lang").value,
+            author: $("#cap-author").value,
+            external_url: $("#cap-url").value,
+            title: $("#cap-title").value,
+            body: $("#cap-body").value,
+            auto_analyze: $("#cap-auto-ai").checked,
+          },
+        });
+        $("#cap-title").value = "";
+        $("#cap-body").value = "";
+        $("#cap-author").value = "";
+        $("#cap-url").value = "";
+        toast("Message capturé et qualifié !", "ok");
+        refreshStatus();
+        if (res.lead) openLeadDrawer(res.lead.id);
+      } catch (err) {
+        toast(`Erreur capture : ${err.message}`, "err");
+      }
+    });
+    $("#btn-copy-slack").addEventListener("click", () => copyText($("#slack-keywords-box").value, "Mots-clés Slack copiés !"));
+    $("#discord-queries-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-copy-dq]");
+      if (!btn || !state.directory) return;
+      const q = state.directory.discord_searches[Number(btn.dataset.copyDq)];
+      if (q) copyText(q.query, `Requête « ${q.label} » copiée !`);
+    });
+
+    // Annuaire filtre langue
+    $$("#dir-lang-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        $$("#dir-lang-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        state.dirLang = p.dataset.dlang;
+        loadDirectoryView();
+      });
+    });
+
+    // Sources & IMAP
+    $("#btn-collect-sources").addEventListener("click", () => triggerCollect());
+    $("#sources-table-body").addEventListener("change", async (e) => {
+      const cb = e.target.closest(".src-toggle");
+      if (!cb) return;
+      await api(`/api/sources/${cb.dataset.sid}`, { method: "PATCH", body: { enabled: cb.checked } });
+      toast(cb.checked ? "Source activée" : "Source désactivée", "ok");
+    });
+    $("#sources-table-body").addEventListener("click", async (e) => {
+      const refBtn = e.target.closest(".src-refresh-one");
+      if (refBtn) {
+        triggerCollect([refBtn.dataset.sid]);
+        return;
+      }
+      const delBtn = e.target.closest(".src-del-one");
+      if (delBtn && confirm("Supprimer cette source personnalisée ?")) {
+        await api(`/api/sources/${delBtn.dataset.sid}`, { method: "DELETE" });
+        toast("Source supprimée", "ok");
+        loadSourcesView();
+        populateSourceFilter();
+      }
+    });
+    $("#ns-type").addEventListener("change", (e) => {
+      const t = e.target.value;
+      $("#ns-field-base").classList.toggle("hidden", t !== "discourse");
+      $("#ns-field-path").classList.toggle("hidden", t !== "discourse");
+      $("#ns-field-sub").classList.toggle("hidden", t !== "reddit");
+      $("#ns-field-url").classList.toggle("hidden", t !== "rss");
+    });
+    $("#add-source-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/sources", {
+          method: "POST",
+          body: {
+            type: $("#ns-type").value,
+            name: $("#ns-name").value,
+            lang: $("#ns-lang").value,
+            default_category: $("#ns-cat").value,
+            base_url: $("#ns-base-url").value,
+            path: $("#ns-path").value,
+            subreddit: $("#ns-subreddit").value,
+            url: $("#ns-rss-url").value,
+          },
+        });
+        $("#ns-name").value = "";
+        toast("Nouvelle source ajoutée !", "ok");
+        loadSourcesView();
+        populateSourceFilter();
+      } catch (err) {
+        toast(`Erreur : ${err.message}`, "err");
+      }
+    });
+    const IMAP_PRESETS = {
+      gmail: {
+        host: "imap.gmail.com",
+        port: 993,
+        html: 'Active la validation en 2 étapes puis génère un mot de passe d\'application sur <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords ↗</a>.',
+      },
+      outlook: {
+        host: "outlook.office365.com",
+        port: 993,
+        html: 'Génère un mot de passe d\'application depuis <a href="https://account.microsoft.com/security" target="_blank" rel="noopener">account.microsoft.com/security ↗</a>.',
+      },
+      infomaniak: {
+        host: "mail.infomaniak.com",
+        port: 993,
+        html: 'Crée un mot de passe d\'application IMAP dans Manager Infomaniak → Sécurité.',
+      },
+      ovh: {
+        host: "ssl0.ovh.net",
+        port: 993,
+        html: 'Utilise ton adresse e-mail OVH complète et son mot de passe IMAP (port SSL 993).',
+      },
+      yahoo: {
+        host: "imap.mail.yahoo.com",
+        port: 993,
+        html: 'Crée un mot de passe d\'application depuis Sécurité du compte Yahoo.',
+      },
+    };
+    $("#imap-preset").addEventListener("change", (e) => {
+      const p = IMAP_PRESETS[e.target.value];
+      if (!p) {
+        $("#imap-preset-help").innerHTML = "";
+        return;
+      }
+      $("#imap-host").value = p.host;
+      $("#imap-port").value = p.port;
+      $("#imap-preset-help").innerHTML = p.html;
+    });
+    $("#btn-copy-email-filter").addEventListener("click", () => {
+      const domains = $("#imap-senders").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const query = domains.length ? `from:(${domains.join(" OR ")})` : "from:(malt.fr OR free-work.com OR comet.co OR getonbrd.com OR arc.dev OR lemon.io)";
+      copyText(query, "Filtre de recherche Gmail/Outlook copié !");
+    });
+    $("#btn-collect-imap").addEventListener("click", () => triggerCollect(["imap-alerts"]));
+    $("#btn-test-imap").addEventListener("click", async () => {
+      $("#imap-test-result").textContent = "Test de connexion IMAP SSL…";
+      try {
+        const res = await api("/api/imap/test", {
+          method: "POST",
+          body: {
+            host: $("#imap-host").value,
+            port: Number($("#imap-port").value || 993),
+            username: $("#imap-user").value,
+            password: $("#imap-pass").value,
+            folder: $("#imap-folder").value,
+          },
+        });
+        $("#imap-test-result").textContent = res.ok ? `✓ ${res.message}` : `✕ ${res.error}`;
+      } catch (err) {
+        $("#imap-test-result").textContent = `✕ ${err.message}`;
+      }
+    });
+    $("#imap-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const senders = $("#imap-senders").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      try {
+        await api("/api/config", {
+          method: "PUT",
+          body: {
+            imap: {
+              enabled: $("#imap-enabled").checked,
+              host: $("#imap-host").value.trim(),
+              port: Number($("#imap-port").value || 993),
+              username: $("#imap-user").value.trim(),
+              password: $("#imap-pass").value,
+              folder: $("#imap-folder").value.trim() || "INBOX",
+              days_back: Number($("#imap-days").value || 14),
+              allowed_senders: senders,
+            },
+          },
+        });
+        toast("Configuration IMAP enregistrée", "ok");
+        loadSourcesView();
+      } catch (err) {
+        toast(`Erreur IMAP : ${err.message}`, "err");
+      }
+    });
+
+    // Settings
+    $("#btn-run-nightly-now").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/run-nightly", { method: "POST", body: {} });
+        toast(res.started ? "Routine complète lancée (collecte + IA + brouillons Top 10)…" : "La routine complète est déjà en cours.", "ok");
+        state.wasBusy = true;
+        refreshStatus();
+      } catch (err) {
+        toast(`Erreur routine : ${err.message}`, "err");
+      }
+    });
+    $("#btn-install-shortcuts").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/desktop/install", { method: "POST", body: {} });
+        toast(`Raccourci Bureau créé ! ${res.night_task_msg || ""}`, "ok");
+      } catch (err) {
+        toast(`Erreur raccourci : ${err.message}`, "err");
+      }
+    });
+    $("#btn-shutdown-srv").addEventListener("click", async () => {
+      if (!confirm("Arrêter complètement le service LeadRadar en arrière-plan ? (Tu pourras le relancer depuis le raccourci Bureau.)")) return;
+      try {
+        await api("/api/shutdown", { method: "POST", body: {} });
+        toast("Service arrêté proprement.", "ok");
+        setTimeout(() => window.close(), 500);
+      } catch (err) {
+        toast(`Erreur arrêt : ${err.message}`, "err");
+      }
+    });
+
+    // Dans la fenêtre d'application dédiée (--app=), ouvrir les liens externes dans le Chrome principal (sessions connectées)
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest('a[target="_blank"]');
+      if (!link) return;
+      const href = link.getAttribute("href") || "";
+      if (!href.startsWith("http://") && !href.startsWith("https://")) return;
+      const isAppWindow = window.matchMedia("(display-mode: standalone)").matches ||
+        window.matchMedia("(display-mode: minimal-ui)").matches ||
+        (window.outerHeight - window.innerHeight < 90);
+      if (isAppWindow) {
+        e.preventDefault();
+        api("/api/open-external", { method: "POST", body: { url: href } }).catch(() => window.open(href, "_blank", "noopener"));
+      }
+    });
+
+    $("#btn-add-offer").addEventListener("click", () => {
+      const current = readOffersFromDom();
+      current.push({ id: `offer-${Date.now()}`, name: "", category: "freelance", pitch: "" });
+      renderOffersEditor(current);
+    });
+    $("#offers-editor").addEventListener("click", (e) => {
+      const del = e.target.closest(".offer-del");
+      if (!del) return;
+      const idx = Number(del.closest(".offer-row").dataset.offerIdx);
+      const current = readOffersFromDom();
+      current.splice(idx, 1);
+      renderOffersEditor(current);
+    });
+    $("#settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api("/api/config", {
+          method: "PUT",
+          body: {
+            profile: $("#cfg-profile").value,
+            offers: readOffersFromDom(),
+            open_mode: $("#cfg-open-mode").value,
+            min_heuristic_for_llm: Number($("#cfg-min-heur").value || 3),
+            auto_refresh_minutes: Number($("#cfg-refresh-min").value || 120),
+            max_age_days: Number($("#cfg-max-age").value || 21),
+            automation: {
+              auto_collect_enabled: $("#cfg-auto-collect").checked,
+              auto_analyze_after_collect: $("#cfg-auto-analyze").checked,
+              night_mode_enabled: $("#cfg-night-enabled").checked,
+              night_time: $("#cfg-night-time").value || "03:30",
+              night_pregenerate_drafts: Number($("#cfg-night-drafts").value || 10),
+            },
+            ai: {
+              enabled: $("#cfg-ai-enabled").checked,
+              url: $("#cfg-ai-url").value.trim(),
+              model: $("#cfg-ai-model").value.trim() || "local",
+              api_key: $("#cfg-ai-key").value,
+              auto_start_engine: $("#cfg-ai-autostart").checked,
+              engine_preset: $("#cfg-ai-preset").value.trim(),
+              threshold: Number($("#cfg-ai-threshold").value || 7),
+              min_free_vram_mb: Number($("#cfg-min-vram").value || 19000),
+              min_free_ram_mb: Number($("#cfg-min-ram").value || 6000),
+            },
+          },
+        });
+        toast(res.task_sync_msg ? `Configuration enregistrée (${res.task_sync_msg})` : "Configuration enregistrée !", "ok");
+        refreshStatus();
+      } catch (err) {
+        toast(`Erreur enregistrement : ${err.message}`, "err");
+      }
+    });
+
+    // Export modal
+    $("#export-close-btn").addEventListener("click", () => $("#export-modal").classList.add("hidden"));
+    $("#export-modal").addEventListener("click", (e) => { if (e.target.id === "export-modal") $("#export-modal").classList.add("hidden"); });
+    $("#exp-reload-btn").addEventListener("click", reloadExportPreview);
+    $("#exp-days").addEventListener("change", reloadExportPreview);
+    $("#exp-min").addEventListener("change", reloadExportPreview);
+    $("#exp-copy-btn").addEventListener("click", () => copyText($("#exp-preview").value, "Briefing Markdown copié !"));
+
+    // Raccourcis clavier globaux
+    document.addEventListener("keydown", (e) => {
+      const tag = (e.target.tagName || "").toLowerCase();
+      const inInput = tag === "input" || tag === "textarea" || tag === "select";
+      if (e.key === "Escape") {
+        closeLeadDrawer();
+        $("#export-modal").classList.add("hidden");
+        return;
+      }
+      if (inInput) return;
+      if (e.key === "/" ) {
+        e.preventDefault();
+        switchView("feed");
+        $("#f-search").focus();
+      } else if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        triggerCollect();
+      } else if (e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        triggerAnalyze();
+      } else if (e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        switchView("capture");
+        setTimeout(() => $("#cap-body").focus(), 60);
+      }
+    });
+  }
+
+  function readOffersFromDom() {
+    return $$("#offers-editor .offer-row").map((row, idx) => ({
+      id: `offer_${idx + 1}`,
+      name: row.querySelector(".offer-name").value.trim(),
+      category: row.querySelector(".offer-cat").value,
+      pitch: row.querySelector(".offer-pitch").value.trim(),
+    })).filter((o) => o.name || o.pitch);
+  }
+
+  function syncFilterControls() {
+    const f = state.filters;
+    $("#f-search").value = f.search;
+    $("#f-min-score").value = String(f.min_score);
+    $("#f-category").value = f.category;
+    $("#f-source").value = f.source_id;
+    $("#f-days").value = String(f.days);
+    $("#f-status").value = f.status;
+    $("#f-sort").value = f.sort;
+    $("#f-starred-btn").classList.toggle("starred", f.starred);
+    $$("#f-lang-pills .pill").forEach((p) => p.classList.toggle("active", p.dataset.lang === f.lang));
+  }
+
+  // --------------------------------------------------------------------------- Boot
+
+  async function boot() {
+    initTheme();
+    bindEvents();
+    await populateSourceFilter();
+    await refreshStatus();
+    await loadLeads();
+    state.pollTimer = setInterval(refreshStatus, 4000);
+  }
+
+  boot();
+})();

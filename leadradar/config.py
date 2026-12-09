@@ -1,0 +1,619 @@
+"""Configuration par défaut, catalogue des sources et annuaire des communautés (FR/EN/ES/PT)."""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = APP_DIR / "data"
+WEB_DIR = APP_DIR / "web"
+EXPORTS_DIR = APP_DIR / "exports"
+CONFIG_PATH = APP_DIR / "config.json"
+DB_PATH = DATA_DIR / "leadradar.db"
+LOG_PATH = DATA_DIR / "leadradar.log"
+ENGINE_PID_PATH = DATA_DIR / "engine.pid"
+
+DEFAULT_PROFILE = (
+    "Développeur Web Senior full-stack polyvalent (tous langages web : JavaScript/TypeScript, Node.js, "
+    "React/Next.js, Vue, PHP/Symfony/Laravel, Python, SQL/PostgreSQL/Supabase, APIs, intégrations IA/LLM). "
+    "Je parle couramment 4 langues : français (FR), anglais (EN), espagnol (ES) et portugais (PT). "
+    "Basé en Amérique du Sud (fuseau UTC-3 : idéal pour Europe, Amérique du Nord, LATAM et Brésil).\n"
+    "Clients cibles : startups, fondateurs solo/SaaS, PME/ETI, agences digitales et grands comptes.\n"
+    "Mes offres phares à forte valeur ajoutée :\n"
+    "1. Sauvetage & mise en production d'apps générées par IA / No-Code (Lovable, Cursor, Bolt, Replit, Bubble) : "
+    "sécurité, RLS Supabase, authentification, paiements Stripe, performance, déploiement propre.\n"
+    "2. Audit technique, reprise de dette / legacy, refactoring, migrations et scalabilité.\n"
+    "3. Intégrations complexes (APIs, webhooks, automatisations n8n/Make, IA/RAG/agents en production).\n"
+    "4. Renfort Senior / Tech Lead / CTO fractionné pour startups et agences en surcharge."
+)
+
+DEFAULT_OFFERS = [
+    {
+        "id": "ai_rescue_audit",
+        "name": "Audit & Sauvetage App IA / No-Code (Forfait 2-3 jours)",
+        "category": "ai_rescue",
+        "pitch": (
+            "Audit complet sécurité/architecture (RLS Supabase, clés API, auth, Stripe, perf) "
+            "avec plan d'action priorisé et correction des blocages critiques sans tout réécrire."
+        ),
+    },
+    {
+        "id": "prod_hardening",
+        "name": "Mise en production & Reprise Legacy",
+        "category": "audit_legacy",
+        "pitch": (
+            "Stabilisation d'une codebase existante, refactoring ciblé, mise en place CI/CD, "
+            "tests critiques et optimisation base de données."
+        ),
+    },
+    {
+        "id": "api_automation",
+        "name": "Intégrations API, Webhooks & IA sur mesure",
+        "category": "automation_api",
+        "pitch": (
+            "Développement des briques techniques que le no-code ne gère pas proprement : "
+            "webhooks Stripe, connecteurs n8n/Make custom, agents IA et APIs robustes."
+        ),
+    },
+    {
+        "id": "fractional_lead",
+        "name": "Renfort Senior / Tech Lead / Sous-traitance Agence",
+        "category": "agency_partner",
+        "pitch": (
+            "Intervention rapide en renfort senior (FR/EN/ES/PT) pour débloquer un projet client, "
+            "encadrer une équipe ou fiabiliser un livrable complexe."
+        ),
+    },
+]
+
+# Sources automatiquement collectables (APIs officielles, Discourse JSON/RSS, TabNews, Get on Brd, RSS)
+DEFAULT_SOURCES = [
+    # --- Discourse : Forums IA, Vibe-Coding, E-commerce & No-Code (catégories exactes vérifiées) ---
+    {
+        "id": "discourse-bubble-jobs",
+        "type": "discourse",
+        "name": "Bubble · Jobs / Freelance",
+        "base_url": "https://forum.bubble.io",
+        "path": "/c/jobs-freelance/13.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "freelance",
+        "limit": 30,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-bubble-help",
+        "type": "discourse",
+        "name": "Bubble · Need Help (Blocages)",
+        "base_url": "https://forum.bubble.io",
+        "path": "/c/help/5.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "ai_rescue",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-bubble-plugins",
+        "type": "discourse",
+        "name": "Bubble · Plugin Builders (JS/API)",
+        "base_url": "https://forum.bubble.io",
+        "path": "/c/plugin-builders/26.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "automation_api",
+        "limit": 20,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-n8n-workflow",
+        "type": "discourse",
+        "name": "n8n · Help me Build my Workflow",
+        "base_url": "https://community.n8n.io",
+        "path": "/c/help-me-build-my-workflow/36.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "automation_api",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-n8n-jobs",
+        "type": "discourse",
+        "name": "n8n · Jobs",
+        "base_url": "https://community.n8n.io",
+        "path": "/c/jobs/13.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "freelance",
+        "limit": 20,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-n8n-questions",
+        "type": "discourse",
+        "name": "n8n · Questions Techniques",
+        "base_url": "https://community.n8n.io",
+        "path": "/c/questions/12.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "automation_api",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-make-hire",
+        "type": "discourse",
+        "name": "Make · Hire a Pro",
+        "base_url": "https://community.make.com",
+        "path": "/c/hire-a-pro/50.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "automation_api",
+        "limit": 20,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-make-questions",
+        "type": "discourse",
+        "name": "Make · Questions & Intégrations",
+        "base_url": "https://community.make.com",
+        "path": "/c/questions/66.json",
+        "fallback_paths": ["/latest.json"],
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "automation_api",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-cursor",
+        "type": "discourse",
+        "name": "Cursor · Forum Communauté",
+        "base_url": "https://forum.cursor.com",
+        "path": "/latest.json",
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "ai_rescue",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "discourse-shopify-dev",
+        "type": "discourse",
+        "name": "Shopify · Developer Community",
+        "base_url": "https://community.shopify.dev",
+        "path": "/latest.json",
+        "lang": "en",
+        "group": "international",
+        "default_category": "automation_api",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- Hacker News (API Algolia officielle) ---
+    {
+        "id": "hn-freelancer",
+        "type": "hn_whoishiring",
+        "name": "Hacker News · Seeking Freelancer",
+        "mode": "freelancer",
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 45,
+        "enabled": True,
+    },
+    {
+        "id": "hn-hiring",
+        "type": "hn_whoishiring",
+        "name": "Hacker News · Who is Hiring (Remote/Contract)",
+        "mode": "hiring",
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 35,
+        "enabled": True,
+    },
+    {
+        "id": "hn-ask",
+        "type": "hn_search",
+        "name": "Hacker News · Ask HN (Prod / SaaS / Audit)",
+        "tags": "ask_hn",
+        "lang": "en",
+        "group": "international",
+        "default_category": "audit_legacy",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- International Remote (APIs publiques officielles & RSS) ---
+    {
+        "id": "api-remotive",
+        "type": "remotive",
+        "name": "Remotive · Software Dev Remote",
+        "category": "software-dev",
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "api-jobicy",
+        "type": "jobicy",
+        "name": "Jobicy · Remote Web Developers",
+        "tag": "developer",
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "api-himalayas",
+        "type": "himalayas",
+        "name": "Himalayas · Remote Tech & Full-Stack",
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "api-arbeitnow",
+        "type": "arbeitnow",
+        "name": "Arbeitnow · Remote Tech Europe",
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "rss-weworkremotely-prog",
+        "type": "rss",
+        "name": "We Work Remotely · Programming",
+        "url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- Francophone (FR) ---
+    {
+        "id": "rss-developpez-annonces",
+        "type": "rss",
+        "name": "Developpez.net · Annonces Emplois & Missions (FR)",
+        "url": "https://www.developpez.net/forums/external.php?type=RSS2&forumids=47",
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "rss-developpez-projets",
+        "type": "rss",
+        "name": "Developpez.net · Projets & Équipes (FR)",
+        "url": "https://www.developpez.net/forums/external.php?type=RSS2&forumids=12",
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- Hispanophone (ES / LATAM — API officielle Get on Brd) ---
+    {
+        "id": "getonbrd-programming",
+        "type": "getonbrd",
+        "name": "Get on Brd · Programming Remote (ES/LATAM)",
+        "category": "programming",
+        "remote_only": True,
+        "lang": "es",
+        "group": "hispanophone",
+        "default_category": "freelance",
+        "limit": 30,
+        "enabled": True,
+    },
+    {
+        "id": "getonbrd-ai",
+        "type": "getonbrd",
+        "name": "Get on Brd · Machine Learning & AI (ES/LATAM)",
+        "category": "machine-learning-ai",
+        "remote_only": True,
+        "lang": "es",
+        "group": "hispanophone",
+        "default_category": "ai_rescue",
+        "limit": 20,
+        "enabled": True,
+    },
+    # --- Lusophone (PT / BR — API officielle TabNews) ---
+    {
+        "id": "tabnews-recentes",
+        "type": "tabnews",
+        "name": "TabNews · Récents (PT/BR)",
+        "strategy": "new",
+        "lang": "pt",
+        "group": "lusophone",
+        "default_category": "freelance",
+        "limit": 35,
+        "enabled": True,
+    },
+    {
+        "id": "tabnews-relevantes",
+        "type": "tabnews",
+        "name": "TabNews · Pertinents (PT/BR)",
+        "strategy": "relevant",
+        "lang": "pt",
+        "group": "lusophone",
+        "default_category": "audit_legacy",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- Reddit (optionnels — désactivés par défaut car Reddit limite fortement les requêtes RSS sans OAuth) ---
+    {
+        "id": "reddit-forhire",
+        "type": "reddit",
+        "name": "Reddit · r/forhire (optionnel)",
+        "subreddit": "forhire",
+        "sort": "new",
+        "only_hiring": True,
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": False,
+    },
+    {
+        "id": "reddit-saas",
+        "type": "reddit",
+        "name": "Reddit · r/SaaS (optionnel)",
+        "subreddit": "SaaS",
+        "sort": "new",
+        "lang": "en",
+        "group": "international",
+        "default_category": "ai_rescue",
+        "limit": 25,
+        "enabled": False,
+    },
+    {
+        "id": "reddit-lovable",
+        "type": "reddit",
+        "name": "Reddit · r/lovable (optionnel)",
+        "subreddit": "lovable",
+        "sort": "new",
+        "lang": "en",
+        "group": "ai_nocode",
+        "default_category": "ai_rescue",
+        "limit": 25,
+        "enabled": False,
+    },
+    {
+        "id": "reddit-developpeurs",
+        "type": "reddit",
+        "name": "Reddit · r/developpeurs (optionnel FR)",
+        "subreddit": "developpeurs",
+        "sort": "new",
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": False,
+    },
+    {
+        "id": "reddit-brdev",
+        "type": "reddit",
+        "name": "Reddit · r/brdev (optionnel PT)",
+        "subreddit": "brdev",
+        "sort": "new",
+        "lang": "pt",
+        "group": "lusophone",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": False,
+    },
+]
+
+# Annuaire complet de toutes les communautés, plateformes et canaux Discord/Slack (avec mode d'intégration)
+COMMUNITY_DIRECTORY = [
+    # IA & No-Code
+    {"name": "Lovable Community Hub", "url": "https://community.lovable.app/", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Manuel / Capture", "tip": "Salons Help & Showcase : repère les fondateurs bloqués sur Supabase/Stripe."},
+    {"name": "Cursor Community Forum", "url": "https://forum.cursor.com/", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Collecte auto", "tip": "Flux Discourse collecté automatiquement dans LeadRadar."},
+    {"name": "Bolt.new / StackBlitz Discord", "url": "https://discord.com/invite/stackblitz", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Discord (Capture)", "tip": "Cherche `in:help deploy` ou `in:help supabase` puis colle ici pour analyser."},
+    {"name": "Supabase Discord", "url": "https://discord.com/invite/supabase", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Discord (Capture)", "tip": "Mine d'or pour sauvetages RLS, Auth et Edge Functions générées par IA."},
+    {"name": "Replit Community", "url": "https://community.replit.com/", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Collecte auto", "tip": "Flux Discourse collecté automatiquement."},
+    {"name": "Bubble Forum", "url": "https://forum.bubble.io/", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Collecte auto", "tip": "Catégorie Jobs / Freelance surveillée automatiquement."},
+    {"name": "n8n Community Forum", "url": "https://community.n8n.io/", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Collecte auto", "tip": "Catégories Help me Build my Workflow, Jobs & Questions surveillées automatiquement."},
+    {"name": "Make Community", "url": "https://community.make.com/", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Collecte auto", "tip": "Catégories Hire a Pro & Questions surveillées automatiquement."},
+    {"name": "Reddit · r/lovable & r/boltnew & r/Supabase", "url": "https://www.reddit.com/r/lovable/", "lang": "EN", "group": "IA & No-Code",
+     "mode": "Veille rapide / Capture", "tip": "Ouvre 5 min/jour et colle les meilleurs blocages dans Capture rapide."},
+    {"name": "No-Code France (Slack)", "url": "https://www.nocode-france.fr/", "lang": "FR", "group": "IA & No-Code",
+     "mode": "Slack (Mots-clés)", "tip": "Active les mots-clés d'alerte Slack + Capture rapide dans LeadRadar."},
+    {"name": "NoCodeHackers", "url": "https://nocodehackers.es/", "lang": "ES", "group": "IA & No-Code",
+     "mode": "Manuel / E-mail", "tip": "Communauté ES/LATAM très active autour IA + produit."},
+    # International / EN
+    {"name": "Hacker News · Who is Hiring / Freelancer", "url": "https://news.ycombinator.com/submitted?id=whoishiring", "lang": "EN", "group": "International (EN)",
+     "mode": "Collecte auto", "tip": "Threads mensuels collectés via l'API Algolia HN."},
+    {"name": "Shopify Developer Community", "url": "https://community.shopify.dev/", "lang": "EN", "group": "International (EN)",
+     "mode": "Collecte auto", "tip": "Forum technique Shopify collecté automatiquement (apps custom, API, checkout)."},
+    {"name": "Reddit · r/SaaS & r/forhire", "url": "https://www.reddit.com/r/SaaS/", "lang": "EN", "group": "International (EN)",
+     "mode": "Veille rapide / Capture", "tip": "Cherche les posts de fondateurs qui cherchent un senior ou un sauvetage IA."},
+    {"name": "Indie Hackers", "url": "https://www.indiehackers.com/", "lang": "EN", "group": "International (EN)",
+     "mode": "Alertes e-mail", "tip": "Active les digests e-mail ou colle un post intéressant via Capture rapide."},
+    {"name": "Shopify Community", "url": "https://community.shopify.com/", "lang": "EN", "group": "International (EN)",
+     "mode": "Manuel / Capture", "tip": "Marchands e-commerce avec budget direct (apps custom, perfs, API)."},
+    {"name": "Toptal", "url": "https://www.toptal.com/", "lang": "EN", "group": "International (EN)",
+     "mode": "Alertes e-mail", "tip": "Réseau sélectif senior (USD). Connecte les alertes via IMAP."},
+    {"name": "Arc.dev", "url": "https://arc.dev/", "lang": "EN", "group": "International (EN)",
+     "mode": "Alertes e-mail", "tip": "Missions remote seniors US/EU. Connecte les alertes via IMAP."},
+    {"name": "Lemon.io", "url": "https://lemon.io/", "lang": "EN", "group": "International (EN)",
+     "mode": "Alertes e-mail", "tip": "Startups financées cherchant des seniors fiables. Alertes via IMAP."},
+    {"name": "Gun.io", "url": "https://gun.io/", "lang": "EN", "group": "International (EN)",
+     "mode": "Alertes e-mail", "tip": "Missions seniors directes. Alertes via IMAP."},
+    # Francophone
+    {"name": "Free-Work", "url": "https://www.free-work.com/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Alertes e-mail", "tip": "Active l'alerte missions e-mail → ingestion automatique via IMAP."},
+    {"name": "Indie Makers FR", "url": "https://indiemakers.fr/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Manuel / Capture", "tip": "Fondateurs SaaS FR : idéal pour audits, CTO fractionné et sauvetages."},
+    {"name": "Developpez.net Forums", "url": "https://www.developpez.net/forums/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Manuel / RSS", "tip": "Sections Freelance & Projets : réseau établi et sous-traitance."},
+    {"name": "Collective.work", "url": "https://www.collective.work/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Alertes e-mail", "tip": "Collectifs de freelances seniors pour projets complets."},
+    {"name": "Crème de la Crème", "url": "https://www.cremedelacreme.io/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Alertes e-mail", "tip": "Missions grands comptes/ETI filtrées → alertes IMAP."},
+    {"name": "Comet", "url": "https://www.comet.co/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Alertes e-mail", "tip": "Missions tech seniors FR/EU → alertes IMAP."},
+    {"name": "FreelanceRepublik", "url": "https://www.freelancerepublik.com/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Alertes e-mail", "tip": "Missions tech filtrées → alertes IMAP."},
+    {"name": "Malt France", "url": "https://www.malt.fr/", "lang": "FR", "group": "Francophone (FR)",
+     "mode": "Alertes e-mail", "tip": "Positionnement pointu (Audit IA/Prod, Architecture, Reprise Legacy)."},
+    # Hispanophone
+    {"name": "ForoBeta", "url": "https://forobeta.com/", "lang": "ES", "group": "Hispanophone (ES)",
+     "mode": "Alertes e-mail", "tip": "Vise les sections business/agences et projets complexes (pas les petits prix)."},
+    {"name": "Malt España", "url": "https://www.malt.es/", "lang": "ES", "group": "Hispanophone (ES)",
+     "mode": "Alertes e-mail", "tip": "PME et scale-ups en Espagne → alertes IMAP."},
+    {"name": "Get on Brd", "url": "https://www.getonbrd.com/", "lang": "ES", "group": "Hispanophone (ES)",
+     "mode": "Alertes e-mail", "tip": "Offres tech LATAM/Espagne dont contrats freelance → alertes IMAP."},
+    # Lusophone
+    {"name": "TabNews", "url": "https://www.tabnews.com.br/", "lang": "PT", "group": "Lusophone (PT/BR)",
+     "mode": "Collecte auto", "tip": "API officielle collectée automatiquement dans LeadRadar."},
+    {"name": "Comunidade Micro-SaaS", "url": "https://microsaas.com.br/", "lang": "PT", "group": "Lusophone (PT/BR)",
+     "mode": "Manuel / Capture", "tip": "Fondateurs SaaS brésiliens : audits, paiements, scalabilité et IA."},
+]
+
+SLACK_KEYWORDS = (
+    "freelance, mission, développeur, dev senior, audit, bloqué, production, sécurité, "
+    "RLS, Supabase, Stripe, webhook, API, budget, urgent, CTO, lead dev, refactoring, legacy, "
+    "hiring, contractor, necesito desarrollador, desenvolvedor, freela"
+)
+
+DISCORD_SEARCH_TEMPLATES = [
+    {"label": "Sauvetage Supabase / RLS", "query": "in:help rls OR policy OR auth OR production"},
+    {"label": "Paiement Stripe / Webhook bloqué", "query": "in:help stripe OR webhook OR checkout OR billing"},
+    {"label": "Déploiement / Erreur prod", "query": "in:help deploy OR production OR crash OR urgent"},
+    {"label": "Recherche dev / freelance", "query": "in:jobs OR in:hiring OR in:freelance senior OR remote OR contract"},
+    {"label": "Besoin d'aide payante / budget", "query": "\"willing to pay\" OR \"looking to hire\" OR \"budget\" OR \"freelancer\""},
+]
+
+DEFAULT_CONFIG = {
+    "port": 8780,
+    "open_mode": "app",
+    "browser": "chrome",
+    "auto_refresh_minutes": 120,
+    "max_age_days": 21,
+    "min_heuristic_for_llm": 3,
+    "automation": {
+        "auto_collect_enabled": True,
+        "auto_analyze_after_collect": True,
+        "night_mode_enabled": True,
+        "night_time": "03:30",
+        "night_max_analyze": 200,
+        "night_pregenerate_drafts": 10,
+        "night_draft_tone": "value_first",
+    },
+    "profile": DEFAULT_PROFILE,
+    "offers": DEFAULT_OFFERS,
+    "ai": {
+        "enabled": True,
+        "url": "http://127.0.0.1:8081/v1",
+        "api_key": "",
+        "model": "local",
+        "ajean_url": "http://127.0.0.1:8090",
+        "auto_start_engine": True,
+        "engine_preset": r"C:\AI\Ajean\data\presets\Quotidien.env",
+        "engine_port": 8083,
+        "engine_ctx": 8192,
+        "engine_extra_args": ["--spec-type", "draft-mtp", "--cache-ram", "0"],
+        "temperature": 0.1,
+        "min_free_vram_mb": 19000,
+        "min_free_ram_mb": 6000,
+        "batch_size": 6,
+        "threshold": 7,
+        "days": 14,
+        "max_per_run": 120,
+    },
+    "imap": {
+        "enabled": False,
+        "host": "imap.gmail.com",
+        "port": 993,
+        "username": "",
+        "password": "",
+        "folder": "INBOX",
+        "max_emails": 40,
+        "days_back": 14,
+        "allowed_senders": [
+            "malt.fr",
+            "malt.es",
+            "malt.com",
+            "free-work.com",
+            "comet.co",
+            "collective.work",
+            "cremedelacreme.io",
+            "freelancerepublik.com",
+            "getonbrd.com",
+            "toptal.com",
+            "arc.dev",
+            "lemon.io",
+            "gun.io",
+            "indiehackers.com",
+            "forobeta.com",
+            "nocodehackers.es",
+            "nocode-france.fr",
+            "shopify.com",
+            "bubble.io",
+            "n8n.io",
+            "make.com",
+        ],
+    },
+    "sources": DEFAULT_SOURCES,
+}
+
+
+def ensure_dirs() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _deep_merge(defaults: dict, current: dict) -> dict:
+    merged = copy.deepcopy(defaults)
+    for k, v in (current or {}).items():
+        if isinstance(v, dict) and isinstance(merged.get(k), dict):
+            merged[k] = _deep_merge(merged[k], v)
+        else:
+            merged[k] = v
+    return merged
+
+
+def load_config() -> dict:
+    ensure_dirs()
+    if not CONFIG_PATH.exists():
+        cfg = copy.deepcopy(DEFAULT_CONFIG)
+        save_config(cfg)
+        return cfg
+    try:
+        raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    return _deep_merge(DEFAULT_CONFIG, raw)
+
+
+def save_config(cfg: dict) -> None:
+    ensure_dirs()
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(CONFIG_PATH)
