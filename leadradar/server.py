@@ -15,7 +15,7 @@ from typing import Any
 
 from . import APP_NAME, VERSION
 from .ai_engine import LeadAnalyzer
-from .collectors import collect_all_sources
+from .collectors import collect_all_sources, test_reddit_oauth
 from .config import (
     COMMUNITY_DIRECTORY,
     DATA_DIR,
@@ -354,6 +354,13 @@ def _mask_imap(imap_cfg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _mask_reddit(reddit_cfg: dict[str, Any]) -> dict[str, Any]:
+    out = dict(reddit_cfg or {})
+    out["client_secret_set"] = bool(out.get("client_secret"))
+    out["client_secret"] = ""
+    return out
+
+
 class LeadRadarHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -492,6 +499,7 @@ def make_handler(state: AppState):
                             "sources": out,
                             "imap": _mask_imap(cfg.get("imap") or {}),
                             "imap_run": runs.get("imap-alerts"),
+                            "reddit": _mask_reddit(cfg.get("reddit") or {}),
                         }
                     )
 
@@ -517,6 +525,7 @@ def make_handler(state: AppState):
                             "open_mode": cfg.get("open_mode", "app"),
                             "quit_when_closed": bool(cfg.get("quit_when_closed", True)),
                             "imap": _mask_imap(cfg.get("imap") or {}),
+                            "reddit": _mask_reddit(cfg.get("reddit") or {}),
                             "auto_refresh_minutes": cfg.get("auto_refresh_minutes", 120),
                             "max_age_days": cfg.get("max_age_days", 21),
                             "min_heuristic_for_llm": cfg.get("min_heuristic_for_llm", 3),
@@ -724,6 +733,11 @@ def make_handler(state: AppState):
                     merged = {**cfg_imap, **{k: v for k, v in body.items() if k != "password" or v}}
                     return self._send_json(test_imap_connection(merged))
 
+                if path == "/api/reddit/test":
+                    cfg_reddit = dict((state.get_config().get("reddit") or {}))
+                    merged = {**cfg_reddit, **{k: v for k, v in body.items() if k != "client_secret" or v}}
+                    return self._send_json(test_reddit_oauth(merged))
+
                 return self._send_json({"error": "Endpoint introuvable"}, 404)
             except Exception as e:
                 log.exception("Erreur POST %s : %s", path, e)
@@ -809,6 +823,21 @@ def make_handler(state: AppState):
                             incoming.pop("password", None)
                         imap_cur.update(incoming)
                         cfg["imap"] = imap_cur
+                    if "reddit" in body and isinstance(body["reddit"], dict):
+                        red_cur = dict(cfg.get("reddit") or {})
+                        incoming = dict(body["reddit"])
+                        sync_sources = bool(incoming.pop("sync_sources", True))
+                        incoming.pop("client_secret_set", None)
+                        if not incoming.get("client_secret"):
+                            incoming.pop("client_secret", None)
+                        red_cur.update(incoming)
+                        cfg["reddit"] = red_cur
+                        if sync_sources and "enabled" in red_cur:
+                            enable_flag = bool(red_cur["enabled"]) and bool(red_cur.get("client_id")) and bool(red_cur.get("client_secret"))
+                            cfg["sources"] = [
+                                ({**s, "enabled": enable_flag} if s.get("type") == "reddit" else s)
+                                for s in (cfg.get("sources") or [])
+                            ]
                     saved = state.update_config(cfg)
                     return self._send_json(
                         {
@@ -819,6 +848,7 @@ def make_handler(state: AppState):
                             "ai": saved.get("ai"),
                             "automation": saved.get("automation"),
                             "imap": _mask_imap(saved.get("imap") or {}),
+                            "reddit": _mask_reddit(saved.get("reddit") or {}),
                         }
                     )
                 return self._send_json({"error": "Endpoint introuvable"}, 404)

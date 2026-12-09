@@ -526,6 +526,46 @@
 
             <div class="card">
               <div class="card-header-row">
+                <h3>Reddit OAuth2 officiel (8 subreddits)</h3>
+                <span class="badge" id="reddit-oauth-badge">Non connecté</span>
+              </div>
+              <p class="muted small">
+                Crée gratuitement une app personnelle (type <strong>script</strong>, redirect URI <code>http://127.0.0.1:8780</code>) sur
+                <a href="https://www.reddit.com/prefs/apps" target="_blank" rel="noopener">reddit.com/prefs/apps ↗</a>.
+                Activer ici active automatiquement les 8 subreddits (<code>r/forhire</code>, <code>r/SaaS</code>, <code>r/lovable</code>, <code>r/boltnew</code>, <code>r/Supabase</code>, <code>r/developpeurs</code>, <code>r/programacion</code>, <code>r/brdev</code>).
+              </p>
+              <form id="reddit-form" class="form-grid">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="red-enabled" />
+                  <span>Activer les 8 subreddits Reddit via OAuth2 officiel</span>
+                </label>
+                <div class="field-row">
+                  <label class="field">
+                    <span>Client ID (sous le nom de l'app)</span>
+                    <input type="text" id="red-client-id" placeholder="ex. AbC123xYz..." />
+                  </label>
+                  <label class="field">
+                    <span>Pseudo Reddit (optionnel)</span>
+                    <input type="text" id="red-username" placeholder="ex. ton_pseudo" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Client Secret <span id="red-secret-hint" class="muted"></span></span>
+                  <input type="password" id="red-client-secret" placeholder="Laisse vide pour conserver l'existant" autocomplete="new-password" />
+                </label>
+                <div class="muted small" id="red-test-result"></div>
+                <div class="form-actions">
+                  <div class="btn-row">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-test-reddit">Tester</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-collect-reddit">Collecter Reddit</button>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm">Enregistrer Reddit</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
                 <h3>Alertes E-mail (IMAP SSL)</h3>
                 <span class="badge" id="imap-last-run-badge">Non connecté</span>
               </div>

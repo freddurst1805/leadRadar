@@ -1,6 +1,7 @@
 """Collecteurs propres et officiels : Discourse, HN Algolia, Get on Brd, TabNews, Remotive, Jobicy, Himalayas, Arbeitnow, Reddit, RSS."""
 from __future__ import annotations
 
+import base64
 import concurrent.futures as cf
 import email.utils
 import gzip
@@ -8,6 +9,7 @@ import html
 import json
 import logging
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -665,14 +667,117 @@ def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
-def fetch_reddit(src: dict[str, Any]) -> list[dict[str, Any]]:
+# --------------------------------------------------------------------------- Reddit OAuth2 officiel (oauth.reddit.com)
+
+_REDDIT_TOKEN_LOCK = threading.Lock()
+_REDDIT_TOKEN_CACHE: dict[str, Any] = {"key": "", "token": "", "expires_at": 0.0}
+
+
+def _reddit_user_agent(reddit_cfg: dict[str, Any]) -> str:
+    user = (reddit_cfg.get("username") or "").strip().lstrip("u/").lstrip("/u/") or "leadradar"
+    return f"windows:leadradar.personal:v1.0 (by /u/{user})"
+
+
+def get_reddit_oauth_token(reddit_cfg: dict[str, Any], force_refresh: bool = False) -> str:
+    """Obtient un jeton Bearer officiel Reddit (grant_type=client_credentials) et le met en cache."""
+    cid = (reddit_cfg.get("client_id") or "").strip()
+    secret = (reddit_cfg.get("client_secret") or "").strip()
+    if not cid or not secret:
+        raise RuntimeError("Configure Reddit OAuth (client_id et client_secret) dans Sources & IMAP.")
+
+    cache_key = f"{cid}:{secret}"
+    now = time.time()
+    with _REDDIT_TOKEN_LOCK:
+        if (
+            not force_refresh
+            and _REDDIT_TOKEN_CACHE["key"] == cache_key
+            and _REDDIT_TOKEN_CACHE["token"]
+            and now < _REDDIT_TOKEN_CACHE["expires_at"]
+        ):
+            return _REDDIT_TOKEN_CACHE["token"]
+
+        basic = base64.b64encode(f"{cid}:{secret}".encode("utf-8")).decode("ascii")
+        body = urllib.parse.urlencode({"grant_type": "client_credentials"}).encode("utf-8")
+        req = urllib.request.Request(
+            "https://www.reddit.com/api/v1/access_token",
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Basic {basic}",
+                "User-Agent": _reddit_user_agent(reddit_cfg),
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        token = payload.get("access_token") or ""
+        if not token:
+            raise RuntimeError(f"Réponse OAuth Reddit invalide : {payload.get('error') or 'pas de token'}")
+        ttl = max(60, int(payload.get("expires_in", 3600)) - 60)
+        _REDDIT_TOKEN_CACHE.update({"key": cache_key, "token": token, "expires_at": now + ttl})
+        return token
+
+
+def test_reddit_oauth(reddit_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Teste les identifiants OAuth2 Reddit et vérifie la lecture d'un subreddit via oauth.reddit.com."""
+    try:
+        token = get_reddit_oauth_token(reddit_cfg, force_refresh=True)
+        url = "https://oauth.reddit.com/r/SaaS/new.json?limit=2&raw_json=1"
+        data = http_get_json(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "User-Agent": _reddit_user_agent(reddit_cfg),
+            },
+            timeout=15,
+        )
+        cnt = len(((data or {}).get("data") or {}).get("children") or [])
+        return {"ok": True, "message": f"Connexion Reddit OAuth2 réussie ({cnt} posts lus sur r/SaaS via oauth.reddit.com)."}
+    except Exception as e:
+        return {"ok": False, "error": short_error(e)}
+
+
+def fetch_reddit(src: dict[str, Any], cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     sub = src["subreddit"].lstrip("r/").strip()
     sort = src.get("sort", "new")
     limit = int(src.get("limit", 25))
     only_hiring = bool(src.get("only_hiring", False))
-    rss_url = f"https://www.reddit.com/r/{sub}/{sort}/.rss?limit={min(50, limit)}"
-    raw = http_get(rss_url, headers={"User-Agent": UA}, timeout=20)
-    entries = _parse_atom_rss_entries(raw)
+    reddit_cfg = (cfg or {}).get("reddit") or {}
+
+    entries: list[dict[str, Any]] = []
+    if (reddit_cfg.get("client_id") or "").strip() and (reddit_cfg.get("client_secret") or "").strip():
+        token = get_reddit_oauth_token(reddit_cfg)
+        url = f"https://oauth.reddit.com/r/{sub}/{sort}.json?limit={min(50, limit)}&raw_json=1"
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "User-Agent": _reddit_user_agent(reddit_cfg),
+        }
+        try:
+            data = http_get_json(url, headers=headers, timeout=20)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                token = get_reddit_oauth_token(reddit_cfg, force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                data = http_get_json(url, headers=headers, timeout=20)
+            else:
+                raise
+        for child in ((data or {}).get("data") or {}).get("children") or []:
+            d = child.get("data") or {}
+            if d.get("stickied"):
+                continue
+            entries.append(
+                {
+                    "id": d.get("id") or d.get("permalink"),
+                    "title": d.get("title") or "",
+                    "url": "https://www.reddit.com" + (d.get("permalink") or ""),
+                    "body": d.get("selftext") or "",
+                    "author": d.get("author") or "",
+                    "date": d.get("created_utc"),
+                    "tags": [x for x in (d.get("link_flair_text"), f"r/{sub}") if x],
+                }
+            )
+    else:
+        raise RuntimeError("Configure Reddit OAuth (client_id / client_secret) dans Sources & IMAP")
 
     items: list[dict[str, Any]] = []
     for e in entries:
@@ -718,7 +823,7 @@ FETCHERS = {
 }
 
 
-def run_single_source(src: dict[str, Any], db: LeadDB) -> dict[str, Any]:
+def run_single_source(src: dict[str, Any], db: LeadDB, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     sid = src["id"]
     sname = src.get("name", sid)
     stype = src.get("type", "rss")
@@ -729,7 +834,7 @@ def run_single_source(src: dict[str, Any], db: LeadDB) -> dict[str, Any]:
         return {"source_id": sid, "name": sname, "status": "error", "fetched": 0, "new": 0, "error": err}
 
     try:
-        items = fetcher(src)
+        items = fetcher(src, cfg) if stype == "reddit" else fetcher(src)
         fetched, new_count = db.upsert_leads(items)
         db.record_source_run(sid, sname, stype, "ok", fetched, new_count, "")
         log.info("Source %s : %d récupérés, %d nouveaux", sid, fetched, new_count)
@@ -756,12 +861,12 @@ def collect_all_sources(cfg: dict[str, Any], db: LeadDB, source_ids: list[str] |
         out = []
         for idx, s in enumerate(reddit_sources):
             if idx > 0:
-                time.sleep(2.5)
-            out.append(run_single_source(s, db))
+                time.sleep(0.8)
+            out.append(run_single_source(s, db, cfg))
         return out
 
     with cf.ThreadPoolExecutor(max_workers=6) as pool:
-        futs = [pool.submit(run_single_source, s, db) for s in other_sources]
+        futs = [pool.submit(run_single_source, s, db, cfg) for s in other_sources]
         reddit_fut = pool.submit(run_reddit_batch) if reddit_sources else None
         for f in cf.as_completed(futs):
             results.append(f.result())

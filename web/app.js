@@ -701,6 +701,24 @@
         imapBadge.textContent = imap.enabled ? "Activé" : "Non connecté";
         imapBadge.className = "badge";
       }
+
+      const red = data.reddit || {};
+      $("#red-enabled").checked = Boolean(red.enabled);
+      $("#red-client-id").value = red.client_id || "";
+      $("#red-username").value = red.username || "";
+      $("#red-client-secret").value = "";
+      $("#red-secret-hint").textContent = red.client_secret_set ? "(déjà enregistré)" : "";
+      const redBadge = $("#reddit-oauth-badge");
+      if (red.enabled && red.client_id && red.client_secret_set) {
+        redBadge.textContent = "Actif (OAuth2)";
+        redBadge.className = "badge s-high";
+      } else if (red.client_id && red.client_secret_set) {
+        redBadge.textContent = "Configuré (en pause)";
+        redBadge.className = "badge";
+      } else {
+        redBadge.textContent = "Non connecté";
+        redBadge.className = "badge";
+      }
     } catch (e) {
       toast(`Erreur sources : ${e.message}`, "err");
     }
@@ -1139,6 +1157,51 @@
         toast(`Erreur : ${err.message}`, "err");
       }
     });
+    // Reddit OAuth2
+    $("#btn-test-reddit").addEventListener("click", async () => {
+      $("#red-test-result").textContent = "Test de connexion OAuth2 Reddit…";
+      try {
+        const res = await api("/api/reddit/test", {
+          method: "POST",
+          body: {
+            client_id: $("#red-client-id").value.trim(),
+            client_secret: $("#red-client-secret").value.trim(),
+            username: $("#red-username").value.trim(),
+          },
+        });
+        $("#red-test-result").textContent = res.ok ? `✓ ${res.message}` : `✕ ${res.error}`;
+      } catch (err) {
+        $("#red-test-result").textContent = `✕ ${err.message}`;
+      }
+    });
+    $("#btn-collect-reddit").addEventListener("click", () => {
+      const redditIds = (state.sources || []).filter((s) => s.type === "reddit").map((s) => s.id);
+      if (!redditIds.length) return toast("Aucune source Reddit configurée.");
+      triggerCollect(redditIds);
+    });
+    $("#reddit-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/config", {
+          method: "PUT",
+          body: {
+            reddit: {
+              enabled: $("#red-enabled").checked,
+              client_id: $("#red-client-id").value.trim(),
+              client_secret: $("#red-client-secret").value.trim(),
+              username: $("#red-username").value.trim(),
+              sync_sources: true,
+            },
+          },
+        });
+        toast("Reddit OAuth enregistré et 8 subreddits synchronisés !", "ok");
+        loadSourcesView();
+        populateSourceFilter();
+      } catch (err) {
+        toast(`Erreur Reddit OAuth : ${err.message}`, "err");
+      }
+    });
+
     const IMAP_PRESETS = {
       gmail: {
         host: "imap.gmail.com",
