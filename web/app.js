@@ -1456,15 +1456,71 @@
 
   // --------------------------------------------------------------------------- Boot
 
+  function buildClipperHref() {
+    const origin = window.location.origin;
+    const js = `(function(){var s=(window.getSelection?String(window.getSelection()):'').trim();if(!s){var m=document.querySelector('meta[name="description"]');if(m)s=m.content||'';}var u='${origin}/?capture=1&title='+encodeURIComponent((document.title||'').slice(0,220))+'&url='+encodeURIComponent(location.href)+'&body='+encodeURIComponent(s.slice(0,1800));window.open(u,'leadradar_clipper','width=1100,height=820');})();`;
+    return "javascript:" + js;
+  }
+
+  function guessCaptureSource(urlStr) {
+    const u = (urlStr || "").toLowerCase();
+    if (u.includes("reddit.com")) return "Reddit · Capture";
+    if (u.includes("linkedin.com")) return "LinkedIn · Post / DM";
+    if (u.includes("supabase")) return "Discord · Supabase";
+    if (u.includes("lovable")) return "Discord · Lovable";
+    if (u.includes("bolt") || u.includes("stackblitz")) return "Discord · Bolt / StackBlitz";
+    if (u.includes("cursor") || u.includes("replit")) return "Discord · Cursor / Replit";
+    if (u.includes("slack.com")) return "Slack · No-Code France";
+    if (u.includes("sortlist") || u.includes("clutch.co") || u.includes("webflow") || u.includes("framer") || u.includes("awwwards")) {
+      return "Agence Web · Prospection";
+    }
+    return "Indie Hackers / Shopify / Autre";
+  }
+
+  function initWebClipper() {
+    const href = buildClipperHref();
+    for (const sel of ["#clipper-bookmarklet", "#clipper-bookmarklet-manual"]) {
+      const el = $(sel);
+      if (el) {
+        el.setAttribute("href", href);
+        el.addEventListener("click", (e) => {
+          e.preventDefault();
+          toast("Glisse ce bouton vers ta barre de favoris Chrome (Ctrl+Maj+B) !");
+        });
+      }
+    }
+    const copyBtn = $("#btn-copy-clipper");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", () => copyText(href, "Code du favori Web Clipper copié !"));
+    }
+
+    // Pré-remplissage automatique si ouvert via le Web Clipper (?capture=1&...)
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("capture") === "1") {
+      const title = qs.get("title") || "";
+      const url = qs.get("url") || "";
+      const body = qs.get("body") || "";
+      $("#cap-source").value = guessCaptureSource(url);
+      $("#cap-title").value = title;
+      $("#cap-url").value = url;
+      $("#cap-body").value = body;
+      switchView("capture");
+      history.replaceState(null, "", "/");
+      toast("Message pré-rempli depuis le Web Clipper ! Vérifie et clique sur Analyser.", "ok");
+      setTimeout(() => ($("#cap-body").value ? $("#cap-title") : $("#cap-body")).focus(), 80);
+    }
+  }
+
   async function boot() {
     initTheme();
     bindEvents();
+    initWebClipper();
     window.addEventListener("pagehide", () => {
       try { navigator.sendBeacon("/api/bye"); } catch {}
     });
     await populateSourceFilter();
     await refreshStatus();
-    await loadLeads();
+    if (state.view === "feed") await loadLeads();
     state.pollTimer = setInterval(refreshStatus, 4000);
   }
 

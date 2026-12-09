@@ -233,8 +233,10 @@
                     <option value="Discord · Cursor / Replit">Discord · Cursor / Replit</option>
                     <option value="Slack · No-Code France">Slack · No-Code France</option>
                     <option value="Slack · Communauté Tech / French Tech">Slack · Communauté Tech / French Tech</option>
+                    <option value="Reddit · Capture">Reddit · Capture</option>
                     <option value="LinkedIn · Post / DM">LinkedIn · Post / DM</option>
-                    <option value="ForoBeta / Indie Hackers / Autre">ForoBeta / Indie Hackers / Autre</option>
+                    <option value="Agence Web · Prospection">Agence Web · Prospection (Sortlist / Clutch / Webflow)</option>
+                    <option value="Indie Hackers / Shopify / Autre">Indie Hackers / Shopify / ForoBeta / Autre</option>
                   </select>
                 </label>
                 <label class="field">
@@ -278,6 +280,18 @@
 
           <div class="capture-helpers">
             <div class="card">
+              <h3>Web Clipper Chrome (1 clic sur n'importe quel site)</h3>
+              <p class="muted small">
+                <strong>Glisse le bouton bleu ci-dessous dans ta barre de favoris Chrome</strong> (<code>Ctrl+Maj+B</code> pour l'afficher).
+                Ensuite, sur Reddit, LinkedIn, Discord Web, Indie Hackers ou Sortlist : surligne le message et clique sur le favori pour l'envoyer pré-rempli ici !
+              </p>
+              <div class="btn-row" style="align-items:center">
+                <a class="btn btn-primary btn-sm" id="clipper-bookmarklet" href="#" title="Glisse-moi dans ta barre de favoris Chrome !">📌 → LeadRadar</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-clipper">Copier le code du favori</button>
+              </div>
+            </div>
+
+            <div class="card">
               <h3>Pack Mots-clés Slack (1 clic)</h3>
               <p class="muted small">
                 Dans Slack : <em>Préférences → Notifications → Mes mots-clés</em>. Colle cette liste pour être notifié en temps réel sur No-Code France &amp; tes autres workspaces :
@@ -306,6 +320,7 @@
             </p>
           </div>
           <div class="btn-row">
+            <a class="btn btn-secondary btn-sm" id="clipper-bookmarklet-manual" href="#" title="Glisse ce bouton dans ta barre de favoris Chrome !">📌 Favori → LeadRadar</a>
             <button class="btn btn-secondary btn-sm" id="btn-reset-daily">Réinitialiser le jour</button>
             <button class="btn btn-primary btn-sm" id="btn-manual-capture">⚡ Capturer un lead <kbd>N</kbd></button>
           </div>

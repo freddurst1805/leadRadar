@@ -288,7 +288,7 @@ class AppState:
                 if self.nightly_lock.locked():
                     # Ne coupe pas une routine nocturne planifiée en cours
                     continue
-                if time.time() - bye_at >= 5.0:
+                if time.time() - bye_at >= 8.0:
                     log.info("Fenêtre fermée : arrêt de llama-server temporaire et du service LeadRadar")
                     self.stopping = True
                     self.analyzer.stopping = True
