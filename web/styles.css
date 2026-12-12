@@ -441,6 +441,7 @@ textarea { resize: vertical; line-height: 1.5; }
   color: var(--text-muted);
 }
 .badge-lang { text-transform: uppercase; color: var(--accent); border-color: rgba(56, 189, 248, 0.3); background: var(--accent-bg); }
+.badge-cat-web_project { color: #fb923c; background: rgba(251, 146, 60, 0.14); border-color: rgba(251, 146, 60, 0.35); }
 .badge-cat-ai_rescue { color: var(--violet); background: var(--violet-bg); border-color: rgba(167, 139, 250, 0.3); }
 .badge-cat-freelance { color: var(--emerald); background: var(--emerald-bg); border-color: rgba(52, 211, 153, 0.3); }
 .badge-cat-audit_legacy { color: var(--amber); background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.3); }

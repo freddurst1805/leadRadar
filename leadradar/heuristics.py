@@ -52,7 +52,30 @@ PAIN_PATTERNS: list[tuple[re.Pattern, int, str, str]] = [
     (re.compile(r"\b(stripe|webhook|checkout|billing|subscription|payment failed|paiement|pagamento|mercadopago|pix)\b", re.I), 2, "automation_api", "Paiements / Stripe"),
     (re.compile(r"\b(n8n|make\.com|integromat|zapier|webhook|custom api|integration|automatisation|automação|automatización)\b", re.I), 2, "automation_api", "API / Automatisation"),
     (re.compile(r"\b(legacy|refactor\w*|technical debt|dette technique|migration|rewrite|slow query|performance|scalab\w*|architecture|audit)\b", re.I), 2, "audit_legacy", "Audit / Legacy / Perf"),
-    (re.compile(r"\b(shopify|woocommerce|prestashop|wordpress plugin|webflow custom|bubble\.io|bubble app|saas mvp|mvp to prod)\b", re.I), 1, "freelance", "Produit / E-commerce / MVP"),
+    # Cœur de métier : WordPress / WooCommerce (pondération la plus forte)
+    (re.compile(r"\b(wordpress|woocommerce|wp[- ]admin|elementor|divi|gutenberg|advanced custom fields|wpml|yoast|wp ?engine|kinsta)\b", re.I), 3, "web_project", "WordPress / WooCommerce"),
+    # Autres CMS & e-commerce
+    (re.compile(r"\b(shopify|prestashop|magento|drupal|joomla|typo3|webflow|e-?commerce|boutique en ligne|tienda (?:en )?l[ií]nea|tienda online|loja virtual|online ?shop)\b", re.I), 2, "web_project", "CMS / E-commerce"),
+    # Projet de site / application web (FR / EN / ES / PT)
+    (re.compile(
+        r"(\bsite (?:web|internet|vitrine|e-?commerce)\b|\brefonte\b|\bcréation (?:de|d['’]un) site\b|"
+        r"\b(?:build|create|redesign|rebuild|develop|need|new)\s+(?:a\s+|our\s+|my\s+)?(?:new\s+)?website\b|"
+        r"\bwebsite (?:redesign|development|build|rebuild|migration|maintenance)\b|\blanding page\b|"
+        r"\bsitio web\b|\bp[aá]gina web\b|\bdesarrollo web\b|\bdise[nñ]o web\b|"
+        r"\bdesenvolvimento (?:de )?(?:site|web)\b|\bcria[cç][aã]o de site\b|\bsite institucional\b|"
+        r"\bapplication web\b|\bweb ?app\b|\bportail web\b|\bintranet\b|\bextranet\b)",
+        re.I,
+    ), 2, "web_project", "Projet web"),
+    # Urgence / maintenance de site
+    (re.compile(
+        r"\b(site (?:en panne|down|lent)|piraté|hacké|hackeado|invadido|hacked|malware|white screen|"
+        r"critical error|erreur critique|"
+        r"maintenance (?:du site|wordpress|web)|tierce maintenance|site caído|sitio caído|site fora do ar|site invadido)\b",
+        re.I,
+    ), 2, "web_project", "Urgence / Maintenance site"),
+    # Stack web classique
+    (re.compile(r"\b(php|laravel|symfony|react|next\.?js|vue\.?js|node\.?js|typescript|full[- ]?stack)\b", re.I), 1, "web_project", "Stack web"),
+    (re.compile(r"\b(bubble\.io|bubble app|saas mvp|mvp to prod)\b", re.I), 1, "freelance", "Produit / MVP"),
     (re.compile(r"\b(stuck|can't figure out|help me fix|broken|error 500|cors error|deploy failed|bloqué|travado|atascado)\b", re.I), 1, "ai_rescue", "Blocage technique"),
 ]
 
@@ -64,6 +87,21 @@ NEGATIVE_PATTERNS: list[tuple[re.Pattern, int, str]] = [
     (re.compile(r"\b(show hn:|check out my|i built a|just launched my|roast my|feedback on my landing|promote your|monthly promo)\b", re.I), -3, "Auto-promo produit"),
     (re.compile(r"\b(homework|bootcamp|first job|junior resume|cv review|leet ?code|interview prep|unpaid|equity only|rev[- ]?share only)\b", re.I), -4, "Non-payé / Étudiant / CV"),
 ]
+
+
+# --- Marchés prioritaires (meilleure rémunération) : France, Suisse, Chili ---
+TARGET_MARKET_RE = re.compile(
+    r"\b(france|français|française|french|paris|lyon|marseille|toulouse|bordeaux|nantes|lille|rennes|strasbourg|"
+    r"montpellier|suisse|switzerland|swiss|schweiz|romandie|genève|geneve|geneva|lausanne|zurich|zürich|bern|berne|"
+    r"neuchâtel|neuchatel|fribourg|valais|vaud|chile|chili|chilean[oa]?|santiago|valparaíso|valparaiso|"
+    r"viña del mar|concepción)\b|\bCHF\b",
+    re.I,
+)
+# Sources dont toutes les annonces viennent d'un marché prioritaire
+# (les appels d'offres publics ont déjà un score de base élevé : pas de bonus en plus)
+TARGET_MARKET_SOURCES = ("codeur", "swissdevjobs")
+# Sources d'appels d'offres publics (score de base élevé, catégorie bounty_tender)
+TENDER_SOURCES = ("boamp", "simap", "mercadopublico")
 
 
 def detect_language(text: str, fallback: str = "en") -> str:
@@ -97,6 +135,8 @@ def score_lead_heuristic(
     source_lang: str = "en",
     default_category: str = "discussion",
     is_manual: bool = False,
+    base_score: int | None = None,
+    max_score: int | None = None,
 ) -> dict[str, Any]:
     """Calcule un score d'intention d'achat (0-10), la catégorie, la langue et les signaux détectés."""
     text = f"{title}\n{body}".strip()
@@ -104,14 +144,17 @@ def score_lead_heuristic(
 
     # Base selon la nature de la source (un board Jobs, BOAMP, Bounty ou Levée part plus haut qu'un forum général)
     score = 2
-    if any(k in source_id for k in ("boamp", "bounty")):
+    if any(k in source_id for k in TENDER_SOURCES + ("bounty",)):
         score = 7
     elif "funding" in source_id:
         score = 6
-    elif any(k in source_id for k in ("jobs", "hire", "forhire", "freelancer", "hiring", "imap", "remotive", "weworkremotely", "getonbrd", "jobicy", "himalayas", "arbeitnow")):
+    elif any(k in source_id for k in ("jobs", "hire", "forhire", "freelancer", "hiring", "imap", "remotive", "weworkremotely", "getonbrd", "jobicy", "himalayas", "arbeitnow", "codeur")):
         score = 5
     elif is_manual:
         score = 6
+    # Une source peut imposer son score de base (ex. places de marché où chaque annonce affiche un budget)
+    if base_score is not None:
+        score = int(base_score)
 
     signals: list[str] = []
     cat_votes: dict[str, int] = {}
@@ -139,6 +182,21 @@ def score_lead_heuristic(
         signals.append("Combo Sauvetage IA")
         cat_votes["ai_rescue"] = cat_votes.get("ai_rescue", 0) + 4
 
+    # Bonus combinaison : WordPress + urgence / sécurité / blocage
+    has_wp = "WordPress / WooCommerce" in signals
+    has_site_pain = any(
+        s in signals for s in ("Urgence / Maintenance site", "Urgence / Prod", "Sécurité / Auth / RLS", "Blocage technique")
+    )
+    if has_wp and has_site_pain:
+        score += 1
+        signals.append("Combo Sauvetage WordPress")
+        cat_votes["web_project"] = cat_votes.get("web_project", 0) + 3
+
+    # Bonus marché prioritaire (France, Suisse, Chili)
+    if TARGET_MARKET_RE.search(text) or any(k in source_id for k in TARGET_MARKET_SOURCES):
+        score += 2
+        signals.append("Marché prioritaire FR/CH/CL")
+
     for pat, penalty, label in NEGATIVE_PATTERNS:
         if pat.search(text):
             score += penalty
@@ -148,14 +206,15 @@ def score_lead_heuristic(
     if len(body or "") >= 220 and score >= 4:
         score += 1
 
-    score = max(0, min(10, score))
+    # Plafond par source : l'IA locale décide ensuite si l'annonce mérite plus
+    score = max(0, min(10, score, int(max_score) if max_score is not None else 10))
 
     if "funding" in source_id:
         category = "funding"
         signals.insert(0, "Levée de fonds récente")
-    elif any(k in source_id for k in ("boamp", "bounty")):
+    elif any(k in source_id for k in TENDER_SOURCES + ("bounty",)):
         category = "bounty_tender"
-        signals.insert(0, "Appel d'offres public" if "boamp" in source_id else "Bounty payé")
+        signals.insert(0, "Appel d'offres public" if any(k in source_id for k in TENDER_SOURCES) else "Bounty payé")
     elif cat_votes:
         category = max(cat_votes.items(), key=lambda kv: kv[1])[0]
     elif score >= 4:

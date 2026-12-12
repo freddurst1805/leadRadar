@@ -15,20 +15,39 @@ LOG_PATH = DATA_DIR / "leadradar.log"
 ENGINE_PID_PATH = DATA_DIR / "engine.pid"
 
 DEFAULT_PROFILE = (
-    "Développeur Web Senior full-stack polyvalent (tous langages web : JavaScript/TypeScript, Node.js, "
-    "React/Next.js, Vue, PHP/Symfony/Laravel, Python, SQL/PostgreSQL/Supabase, APIs, intégrations IA/LLM). "
+    "Développeur web senior full-stack indépendant. "
+    "Spécialité n°1 : WordPress / WooCommerce (création, refonte, migration, thèmes et plugins sur mesure, "
+    "multilingue WPML, performance, sécurité, maintenance). "
+    "Stack : PHP/Laravel/Symfony, JavaScript/TypeScript, Node.js, React/Next.js, Vue, Python, "
+    "SQL (MySQL, PostgreSQL/Supabase), Shopify, APIs, intégrations IA/LLM. "
     "Je parle couramment 4 langues : français (FR), anglais (EN), espagnol (ES) et portugais (PT). "
-    "Basé en Amérique du Sud (fuseau UTC-3 : idéal pour Europe, Amérique du Nord, LATAM et Brésil).\n"
-    "Clients cibles : startups, fondateurs solo/SaaS, PME/ETI, agences digitales et grands comptes.\n"
-    "Mes offres phares à forte valeur ajoutée :\n"
-    "1. Sauvetage & mise en production d'apps générées par IA / No-Code (Lovable, Cursor, Bolt, Replit, Bubble) : "
-    "sécurité, RLS Supabase, authentification, paiements Stripe, performance, déploiement propre.\n"
-    "2. Audit technique, reprise de dette / legacy, refactoring, migrations et scalabilité.\n"
-    "3. Intégrations complexes (APIs, webhooks, automatisations n8n/Make, IA/RAG/agents en production).\n"
-    "4. Renfort Senior / Tech Lead / CTO fractionné pour startups et agences en surcharge."
+    "En télétravail, disponible à temps partiel (freelance, régie ou forfait).\n"
+    "Marchés prioritaires (meilleure rémunération) : France, Suisse, Chili. Aussi : reste de l'Europe, "
+    "Amérique du Nord, LATAM et Brésil.\n"
+    "Clients cibles : PME/TPE, e-commerçants, professions libérales, agences web (marque blanche), "
+    "startups et fondateurs SaaS, acheteurs publics.\n"
+    "Mes offres phares :\n"
+    "1. Sites et boutiques WordPress / WooCommerce : création, refonte, migration, maintenance, "
+    "sauvetage de sites piratés ou en panne.\n"
+    "2. Applications web sur mesure (back-offices, ERP, APIs) et intégrations (paiements, CRM, comptabilité, "
+    "n8n/Make, IA).\n"
+    "3. Sauvetage & mise en production d'apps générées par IA / No-Code (Lovable, Cursor, Bolt, Replit, Bubble) : "
+    "sécurité, RLS Supabase, authentification, paiements Stripe, performance.\n"
+    "4. Audit technique, reprise de code legacy, refactoring, migrations et scalabilité.\n"
+    "5. Renfort senior en marque blanche pour agences web / Tech Lead à temps partiel."
 )
 
 DEFAULT_OFFERS = [
+    {
+        "id": "web_wordpress",
+        "name": "Sites & boutiques WordPress / WooCommerce, applications web sur mesure",
+        "category": "web_project",
+        "pitch": (
+            "Création, refonte ou reprise de sites et boutiques WordPress/WooCommerce (thèmes et plugins sur mesure, "
+            "multilingue, performance, sécurité), maintenance et sauvetage de sites piratés, "
+            "et applications web sur mesure (Laravel, React, APIs)."
+        ),
+    },
     {
         "id": "ai_rescue_audit",
         "name": "Audit & Sauvetage App IA / No-Code (Forfait 2-3 jours)",
@@ -184,7 +203,9 @@ DEFAULT_SOURCES = [
         "group": "ai_nocode",
         "default_category": "ai_rescue",
         "limit": 25,
-        "enabled": True,
+        # Désactivée (rev 1) : surtout du support et des demandes de fonctionnalités, très peu de clients
+        "enabled": False,
+        "rev": 1,
     },
     {
         "id": "discourse-shopify-dev",
@@ -278,8 +299,16 @@ DEFAULT_SOURCES = [
     {
         "id": "rss-weworkremotely-prog",
         "type": "rss",
-        "name": "We Work Remotely · Programming",
-        "url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "name": "We Work Remotely · Programming, Full-Stack, Front & Back-End",
+        "rev": 1,
+        "urls": [
+            "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+            "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
+            "https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss",
+            "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss",
+        ],
+        "keyword_filter": "dev_title",
+        "max_age_days": 30,
         "lang": "en",
         "group": "international",
         "default_category": "freelance",
@@ -296,6 +325,23 @@ DEFAULT_SOURCES = [
         "group": "francophone",
         "default_category": "freelance",
         "limit": 25,
+        # Désactivée (rev 1) : le forum f47 est une catégorie parente sans messages, et ses sous-forums
+        # d'annonces n'ont plus d'activité depuis plusieurs mois
+        "enabled": False,
+        "rev": 1,
+    },
+    {
+        "id": "codeur-projets",
+        "type": "rss",
+        "name": "Codeur.com · Projets web & développement (FR)",
+        "url": "https://www.codeur.com/projects.rss",
+        "keyword_filter": "codeur_dev",
+        # Chaque projet affiche un budget : plafond pour laisser l'IA trier
+        "max_score": 7,
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "web_project",
+        "limit": 35,
         "enabled": True,
     },
     {
@@ -356,6 +402,247 @@ DEFAULT_SOURCES = [
         "default_category": "audit_legacy",
         "limit": 25,
         "enabled": True,
+    },
+    # --- WordPress / WooCommerce (cœur de métier) ---
+    {
+        "id": "wpjobs-all",
+        "type": "rss",
+        "name": "WordPress Jobs · jobs.wordpress.net (EN)",
+        "url": "https://jobs.wordpress.net/feed/",
+        "max_score": 8,
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "freelancer-wordpress",
+        "type": "rss",
+        "name": "Freelancer.com · WordPress, WooCommerce, Elementor, Divi, Shopify",
+        "rev": 1,
+        "urls": [
+            "https://www.freelancer.com/rss/job_wordpress.xml",
+            "https://www.freelancer.com/rss/job_woocommerce.xml",
+            "https://www.freelancer.com/rss/job_elementor.xml",
+            "https://www.freelancer.com/rss/job_divi.xml",
+            "https://www.freelancer.com/rss/job_website-management.xml",
+            "https://www.freelancer.com/rss/job_shopify.xml",
+        ],
+        "keyword_filter": "web_strict",
+        # Place de marché mondiale à petits budgets : score de base bas et plafond, l'IA trie ensuite
+        "base_score": 2,
+        "max_score": 6,
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
+        "limit": 30,
+        "enabled": True,
+    },
+    {
+        "id": "freelancer-woocommerce",
+        "type": "rss",
+        "name": "Freelancer.com · Projets WooCommerce (EN) — fusionnée dans « Freelancer.com · WordPress… »",
+        "rev": 1,
+        "url": "https://www.freelancer.com/rss/job_woocommerce.xml",
+        "base_score": 2,
+        "max_score": 6,
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
+        "limit": 30,
+        "enabled": False,
+    },
+    {
+        "id": "freelancer-php-web",
+        "type": "rss",
+        "name": "Freelancer.com · PHP, Laravel, création de sites (EN)",
+        "urls": [
+            "https://www.freelancer.com/rss/job_php.xml",
+            "https://www.freelancer.com/rss/job_laravel.xml",
+            "https://www.freelancer.com/rss/job_website-design.xml",
+        ],
+        "keyword_filter": "web_strict",
+        # Très gros volume, petits budgets : score bas, l'IA garde les meilleurs
+        "base_score": 2,
+        "max_score": 5,
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
+        "limit": 20,
+        "enabled": True,
+    },
+    {
+        "id": "himalayas-wordpress",
+        "type": "himalayas",
+        "name": "Himalayas · Web & WordPress en télétravail (ouverts CL/BR/FR/CH)",
+        "rev": 1,
+        "queries": [
+            "wordpress", "woocommerce", "shopify", "php", "laravel", "drupal",
+            "web developer", "frontend developer", "full stack developer",
+        ],
+        "eligible_countries": ["Chile", "Brazil", "France", "Switzerland"],
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
+        "limit": 40,
+        "enabled": True,
+    },
+    {
+        "id": "wporg-support-rescue",
+        "type": "rss",
+        "name": "WordPress.org · Forums d'aide, WooCommerce & Elementor (urgences & demandes payées)",
+        "rev": 1,
+        "urls": [
+            "https://wordpress.org/support/forum/how-to-and-troubleshooting/feed/",
+            "https://wordpress.org/support/forum/installation/feed/",
+            "https://wordpress.org/support/forum/wp-advanced/feed/",
+            "https://wordpress.org/support/forum/miscellaneous/feed/",
+            "https://wordpress.org/support/plugin/woocommerce/feed/",
+            "https://wordpress.org/support/plugin/elementor/feed/",
+        ],
+        "keyword_filter": "wp_rescue",
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
+        "limit": 10,
+        "enabled": True,
+    },
+    # --- France ---
+    {
+        "id": "freework-remote-fr",
+        "type": "freework",
+        "name": "Free-Work · Missions freelance web en télétravail total (FR)",
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "freelance",
+        "limit": 40,
+        "enabled": True,
+    },
+    {
+        "id": "adzuna-fr-ch",
+        "type": "adzuna",
+        "name": "Adzuna · Offres web France & Suisse (clé gratuite requise)",
+        # Clés gratuites sur https://developer.adzuna.com, à saisir avec le bouton « Clé » de la source
+        "key_fields": ["app_id", "app_key"],
+        "app_id": "",
+        "app_key": "",
+        "countries": ["fr", "ch"],
+        "queries": ["wordpress", "woocommerce", "développeur web freelance", "développeur php", "drupal"],
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "freelance",
+        "limit": 40,
+        "enabled": False,
+    },
+    # --- Suisse ---
+    {
+        "id": "jobsch-web",
+        "type": "jobsch",
+        "name": "jobs.ch & jobup.ch · Postes développement web (CH)",
+        "hosts": ["www.jobs.ch", "www.jobup.ch"],
+        "queries": ["développeur web", "webentwickler", "wordpress", "drupal", "typo3", "php", "frontend", "full stack"],
+        "max_age_days": 45,
+        "lang": "fr",
+        "group": "suisse",
+        "default_category": "freelance",
+        "limit": 40,
+        "enabled": True,
+    },
+    {
+        "id": "simap-web-ch",
+        "type": "simap",
+        "name": "simap.ch · Appels d'offres web (CH)",
+        "lang": "fr",
+        "group": "suisse",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "swissdevjobs-remote",
+        "type": "swissdevjobs",
+        "name": "SwissDevJobs · Postes tech en télétravail (CH)",
+        "lang": "en",
+        "group": "suisse",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- Chili & Amérique latine ---
+    {
+        "id": "getonbrd-web-cl",
+        "type": "getonbrd",
+        "name": "Get on Brd · WordPress, PHP & web (Chili + télétravail)",
+        "queries": ["wordpress", "php", "laravel", "drupal", "desarrollador web", "frontend", "full stack", "javascript"],
+        "countries": ["Chile"],
+        "max_age_days": 60,
+        "lang": "es",
+        "group": "hispanophone",
+        "default_category": "freelance",
+        "limit": 40,
+        "enabled": True,
+    },
+    {
+        "id": "workana-web-es",
+        "type": "workana",
+        # Chaque projet affiche un budget : plafond pour laisser l'IA trier
+        "max_score": 7,
+        "name": "Workana · Projets WordPress & web (ES, Amérique latine)",
+        "searches": [
+            {"language": "es", "skills": "wordpress"},
+            {"language": "es", "skills": "woocommerce"},
+            {"language": "es", "category": "it-programming", "subcategory": "web-development"},
+        ],
+        "pages": 2,
+        "lang": "es",
+        "group": "hispanophone",
+        "default_category": "web_project",
+        "limit": 30,
+        "enabled": True,
+    },
+    {
+        "id": "workana-web-pt",
+        "type": "workana",
+        "max_score": 7,
+        "name": "Workana · Projetos WordPress & web (PT, Brésil)",
+        "searches": [
+            {"language": "pt", "skills": "wordpress"},
+            {"language": "pt", "category": "it-programming", "subcategory": "web-development"},
+        ],
+        "pages": 2,
+        "lang": "pt",
+        "group": "lusophone",
+        "default_category": "web_project",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "github-vagas-br",
+        "type": "github_issues",
+        "name": "GitHub · Vagas dev Brasil (frontendbr, backend-br, phpdevbr) — remoto / PJ",
+        "repos": ["frontendbr/vagas", "backend-br/vagas", "phpdevbr/vagas"],
+        "max_age_days": 45,
+        "include_regex": r"(remot|home office|\bPJ\b|freela|latam|anywhere)",
+        "lang": "pt",
+        "group": "lusophone",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "mercadopublico-web-cl",
+        "type": "mercadopublico",
+        "name": "Mercado Público · Licitations web & logiciel (CL)",
+        # Ticket gratuit à demander sur https://api.mercadopublico.cl, à saisir avec le bouton « Clé » de la source
+        "key_fields": ["ticket"],
+        "rev": 1,
+        "ticket": "",
+        "lang": "es",
+        "group": "hispanophone",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": False,
     },
     # --- Appels d'offres publics & Bounties Open-Source payés ---
     {
@@ -510,6 +797,30 @@ DEFAULT_SOURCES = [
         "lang": "en",
         "group": "ai_nocode",
         "default_category": "ai_rescue",
+        "limit": 25,
+        "enabled": False,
+    },
+    {
+        "id": "reddit-wordpress",
+        "type": "reddit",
+        "name": "Reddit · r/Wordpress (EN)",
+        "subreddit": "Wordpress",
+        "sort": "new",
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
+        "limit": 25,
+        "enabled": False,
+    },
+    {
+        "id": "reddit-woocommerce",
+        "type": "reddit",
+        "name": "Reddit · r/woocommerce (EN)",
+        "subreddit": "woocommerce",
+        "sort": "new",
+        "lang": "en",
+        "group": "web_wordpress",
+        "default_category": "web_project",
         "limit": 25,
         "enabled": False,
     },
@@ -929,6 +1240,16 @@ DEFAULT_CONFIG = {
             "algora.io",
             "opire.dev",
             "geekhunter.com.br",
+            "codeur.com",
+            "linkedin.com",
+            "jobup.ch",
+            "jobs.ch",
+            "freelancer.com",
+            "himalayas.app",
+            "wordpress.net",
+            "laborum.cl",
+            "chiletrabajos.cl",
+            "workana.com",
         ],
     },
     "sources": DEFAULT_SOURCES,
@@ -961,10 +1282,22 @@ def load_config() -> dict:
     except (OSError, ValueError):
         raw = {}
     merged = _deep_merge(DEFAULT_CONFIG, raw)
-    # Fusionne automatiquement les nouvelles sources par défaut (par id) sans écraser les réglages existants
+    # Fusionne automatiquement les nouvelles sources par défaut (par id) sans écraser les réglages existants.
+    # Une source par défaut dont la révision ("rev") a augmenté remplace la copie locale (correctif voulu),
+    # en conservant les secrets saisis par l'utilisateur (ex. ticket d'API).
     existing_sources = list(merged.get("sources") or [])
     known_ids = {s.get("id") for s in existing_sources}
     added = False
+    defaults_by_id = {s["id"]: s for s in DEFAULT_SOURCES}
+    for idx, cur in enumerate(existing_sources):
+        default_src = defaults_by_id.get(cur.get("id"))
+        if default_src and int(default_src.get("rev", 0)) > int(cur.get("rev", 0)):
+            upgraded = copy.deepcopy(default_src)
+            for keep in set(default_src.get("key_fields") or []) | {"ticket"}:
+                if cur.get(keep):
+                    upgraded[keep] = cur[keep]
+            existing_sources[idx] = upgraded
+            added = True
     for default_src in DEFAULT_SOURCES:
         if default_src["id"] not in known_ids:
             existing_sources.append(copy.deepcopy(default_src))

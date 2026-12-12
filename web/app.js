@@ -3,6 +3,7 @@
   "use strict";
 
   const CATEGORY_LABELS = {
+    web_project: "Projet web / WordPress",
     ai_rescue: "Sauvetage IA / No-Code",
     freelance: "Mission / Freelance",
     audit_legacy: "Audit / Legacy / Perf",
@@ -673,6 +674,7 @@
             <td>${stHtml}</td>
             <td>
               <div class="btn-row">
+                ${(s.key_fields || []).length ? `<button class="btn ${s.keys_set ? "btn-secondary" : "btn-primary"} btn-sm src-key-one" data-sid="${esc(s.id)}" title="${s.keys_set ? "Clé enregistrée — cliquer pour la remplacer" : "Clé d'API requise"}">${s.keys_set ? "Clé ✓" : "Clé…"}</button>` : ""}
                 <button class="btn btn-secondary btn-sm src-refresh-one" data-sid="${esc(s.id)}">Collecter</button>
                 ${canDelete ? `<button class="btn btn-danger-ghost btn-sm src-del-one" data-sid="${esc(s.id)}">✕</button>` : ""}
               </div>
@@ -1116,6 +1118,22 @@
       const refBtn = e.target.closest(".src-refresh-one");
       if (refBtn) {
         triggerCollect([refBtn.dataset.sid]);
+        return;
+      }
+      const keyBtn = e.target.closest(".src-key-one");
+      if (keyBtn) {
+        const src = (state.sources || []).find((x) => x.id === keyBtn.dataset.sid);
+        if (!src) return;
+        const keys = {};
+        for (const field of src.key_fields || []) {
+          const v = prompt(`${src.name}\n\nValeur pour « ${field} » :`);
+          if (v === null) return;
+          if (v.trim()) keys[field] = v.trim();
+        }
+        if (!Object.keys(keys).length) return;
+        await api(`/api/sources/${src.id}`, { method: "PATCH", body: { keys, enabled: true } });
+        toast("Clé enregistrée, source activée", "ok");
+        loadSourcesView();
         return;
       }
       const delBtn = e.target.closest(".src-del-one");

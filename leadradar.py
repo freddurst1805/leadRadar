@@ -10,6 +10,7 @@ Commandes :
     python leadradar.py --fetch      Collecte toutes les sources une fois et affiche le résumé
     python leadradar.py --analyze    Qualifie les leads en attente avec l'IA locale
     python leadradar.py --export     Exporte le briefing Markdown dans exports/briefing-du-jour.md
+    python leadradar.py --rescore    Recalcule le score heuristique de tous les leads (après un changement de règles)
 """
 from __future__ import annotations
 
@@ -80,6 +81,7 @@ def main() -> None:
     parser.add_argument("--analyze", action="store_true", help="Lancer l'analyse IA ponctuelle et quitter")
     parser.add_argument("--limit", type=int, default=None, help="Nombre max de leads à analyser avec --analyze")
     parser.add_argument("--export", action="store_true", help="Générer le briefing Markdown/JSON et quitter")
+    parser.add_argument("--rescore", action="store_true", help="Recalculer le score heuristique de tous les leads et quitter")
     parser.add_argument("--verbose", action="store_true", help="Logs détaillés")
     args = parser.parse_args()
 
@@ -119,6 +121,29 @@ def main() -> None:
         return
 
     db = LeadDB()
+
+    if args.rescore:
+        from leadradar.heuristics import score_lead_heuristic
+
+        sources = {s.get("id"): s for s in cfg.get("sources", [])}
+
+        def scorer(lead: dict) -> dict:
+            src = sources.get(lead["source_id"]) or {}
+            return score_lead_heuristic(
+                lead.get("title") or "",
+                lead.get("body") or "",
+                source_id=lead["source_id"],
+                source_type=lead.get("source_type") or "",
+                source_lang=src.get("lang") or lead.get("lang") or "en",
+                default_category=src.get("default_category", "discussion"),
+                is_manual=bool(lead.get("is_manual")),
+                base_score=src.get("base_score"),
+                max_score=src.get("max_score"),
+            )
+
+        total, changed = db.rescore_heuristics(scorer)
+        print(f"Scores heuristiques recalculés : {total} leads, {changed} modifiés.")
+        return
 
     if args.fetch:
         summary = collect_all_sources(cfg, db)

@@ -47,6 +47,7 @@ log = logging.getLogger("leadradar.server")
 AUTO_STATE_PATH = DATA_DIR / "automation_state.json"
 
 CATEGORY_LABELS_FR = {
+    "web_project": "Projet web / WordPress",
     "ai_rescue": "Sauvetage IA / No-Code",
     "freelance": "Mission / Freelance",
     "audit_legacy": "Audit / Legacy / Perf",
@@ -493,6 +494,12 @@ def make_handler(state: AppState):
                     for s in cfg.get("sources", []):
                         entry = dict(s)
                         entry["run"] = runs.get(s["id"])
+                        # Les clés d'API ne repartent jamais vers le navigateur : seulement « renseignée ou non »
+                        key_fields = list(s.get("key_fields") or [])
+                        if key_fields:
+                            entry["keys_set"] = all(bool((s.get(k) or "").strip()) for k in key_fields)
+                            for k in key_fields:
+                                entry[k] = ""
                         out.append(entry)
                     return self._send_json(
                         {
@@ -768,13 +775,19 @@ def make_handler(state: AppState):
                                 s["enabled"] = bool(body["enabled"])
                             if "limit" in body:
                                 s["limit"] = max(5, min(100, int(body["limit"])))
+                            # Clés d'API (ex. ticket Mercado Público, app_id/app_key Adzuna) : seulement les champs déclarés
+                            keys = body.get("keys") if isinstance(body.get("keys"), dict) else {}
+                            for k in s.get("key_fields") or []:
+                                if isinstance(keys.get(k), str) and keys[k].strip():
+                                    s[k] = keys[k].strip()[:200]
                             updated = s
                         new_list.append(s)
                     if updated is None:
                         return self._send_json({"error": "Source introuvable"}, 404)
                     cfg["sources"] = new_list
                     state.update_config(cfg)
-                    return self._send_json({"source": updated})
+                    safe = {k: v for k, v in updated.items() if k not in (updated.get("key_fields") or [])}
+                    return self._send_json({"source": safe})
 
                 return self._send_json({"error": "Endpoint introuvable"}, 404)
             except Exception as e:

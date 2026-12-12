@@ -1,4 +1,4 @@
-"""Collecteurs propres et officiels : Discourse, HN Algolia, Get on Brd, TabNews, Remotive, Jobicy, Himalayas, Arbeitnow, Reddit, RSS."""
+"""Collecteurs propres et officiels : Discourse, HN Algolia, Get on Brd, TabNews, Remotive, Jobicy, Himalayas, Arbeitnow, BOAMP, simap.ch, SwissDevJobs, Mercado Público, Reddit, RSS."""
 from __future__ import annotations
 
 import base64
@@ -45,6 +45,70 @@ FUNDING_RE = re.compile(
     re.I,
 )
 BOUNTY_AMOUNT_RE = re.compile(r"(\$\s?\d[\d,\.]*\s?[kK]?|\d[\d,\.]*\s?(?:USD|EUR|€))")
+# Filtre « web » pour les places de marché généralistes (Codeur.com…) : on écarte marketing, rédaction, télévente…
+WEB_JOB_RE = re.compile(
+    r"\b(site|sites|web|wordpress|woocommerce|prestashop|shopify|drupal|joomla|magento|elementor|cms|"
+    r"e-?commerce|boutique en ligne|application|applications|appli|logiciel|développement|développeur|"
+    r"d[ée]veloppeur|programmation|php|laravel|symfony|javascript|typescript|react|vue|node|python|"
+    r"api|base de donn[ée]es|mysql|intégration|int[ée]grateur|bug|maintenance|refonte|hébergement|"
+    r"serveur|plugin|extension|module|landing page|saas|mobile|android|ios)\b",
+    re.I,
+)
+# Filtre « sauvetage WordPress » pour les forums de support wordpress.org (on ne garde que les urgences / demandes payées)
+WP_RESCUE_RE = re.compile(
+    r"\b(hacked|hack|malware|virus|infected|spam injection|redirect(?:s|ing)? to|white screen|critical error|"
+    r"fatal error|site (?:is )?down|can't access|cannot access|locked out|lost access|database error|"
+    r"error establishing|hire|hiring|paid|pay someone|developer needed|need a developer|urgent|asap|"
+    r"migration|migrate|slow|performance)\b",
+    re.I,
+)
+# Catégories Codeur.com liées au développement (ligne « Catégories : … » de chaque projet)
+CODEUR_DEV_CATS_RE = re.compile(
+    r"(développement|création de site|site e-commerce|site clé en main|gestion site web|migration ou refonte|"
+    r"wordpress|prestashop|shopify|cms|base de données|mysql|php|javascript|html|css|\bapi\b|full-stack|"
+    r"modules et composants|système de paiement|maintenance|logiciel|saas|marketplace|application mobile|"
+    r"sécurité|crm|no code)",
+    re.I,
+)
+CODEUR_CATS_LINE_RE = re.compile(r"Cat[ée]gories\s*:\s*([^<\n]+)", re.I)
+# Objet d'un marché public réellement lié au web / numérique (filtre après la recherche plein texte du BOAMP)
+TENDER_WEB_RE = re.compile(
+    r"(sites? (?:web|internet|vitrine|e-?commerce)|\bweb\b|internet|wordpress|woocommerce|drupal|joomla|"
+    r"prestashop|e-?commerce|boutique en ligne|intranet|extranet|portail|applicati|logiciel|num[ée]rique|"
+    r"digital|accessibilit[ée]|cms\b)",
+    re.I,
+)
+# Missions Free-Work / offres suisses : on ne garde que les métiers du développement web
+WEB_DEV_ROLE_RE = re.compile(
+    r"(d[ée]velopp|developer|entwickler|webmaster|int[ée]grateur|wordpress|woocommerce|drupal|typo3|joomla|"
+    r"prestashop|magento|shopify|php|symfony|laravel|javascript|typescript|react|vue|angular|node|"
+    r"full[ -]?stack|front[ -]?end|back[ -]?end|\bweb\b|web-?applikation|tech lead|lead dev)",
+    re.I,
+)
+# Compétences Free-Work qui signalent une mission de développement web
+WEB_STACK_SKILL_RE = re.compile(
+    r"^(php|wordpress|woocommerce|drupal|joomla|typo3|prestashop|magento|shopify|symfony|laravel|javascript|"
+    r"typescript|react(\.?js)?|vue(\.?js)?|nuxt(\.?js)?|next(\.?js)?|angular|node(\.?js)?|html5?|css3?|sass)$",
+    re.I,
+)
+# Titre d'offre réellement orienté développement (pour les gros tableaux d'offres génériques)
+DEV_TITLE_RE = re.compile(
+    r"(developer|d[ée]veloppeu|entwickler|desarrollador|desenvolvedor|programmer|webmaster|"
+    r"(software|front[ -]?end|back[ -]?end|full[ -]?stack|web|wordpress|php|javascript|react|platform) engineer|"
+    r"wordpress|woocommerce|shopify|drupal|php|laravel|symfony|full[ -]?stack|front[ -]?end|back[ -]?end)",
+    re.I,
+)
+# Projets de places de marché : il faut un vrai sujet web (site, boutique, CMS, PHP…)
+WEB_STRICT_RE = re.compile(
+    r"(website|web ?site|site web|sitio web|\bsite\b|web ?app|wordpress|woocommerce|elementor|divi|shopify|"
+    r"wix|webflow|\bcms\b|\bphp\b|laravel|symfony|landing ?page|e-?commerce|online store|\bstore\b|\bshop\b|"
+    r"plugin|\btheme\b|front-?end|html|css|seo)",
+    re.I,
+)
+# Offres brésiliennes sur GitHub : seulement le télétravail ou le freelance (PJ)
+REMOTE_OR_FREELANCE_RE = re.compile(r"(remot|home office|\bPJ\b|freela|latam|anywhere)", re.I)
+# Pays depuis lesquels le développeur peut prendre un poste à distance (Himalayas…)
+DEFAULT_ELIGIBLE_COUNTRIES = ("Chile", "Brazil", "France", "Switzerland")
 
 
 def clean_html(raw: str, limit: int = 2400) -> str:
@@ -136,6 +200,8 @@ def build_lead(
         source_type=src["type"],
         source_lang=src.get("lang", "en"),
         default_category=src.get("default_category", "discussion"),
+        base_score=src.get("base_score"),
+        max_score=src.get("max_score"),
     )
     return {
         "id": make_lead_id(src["id"], external_key or url),
@@ -317,12 +383,25 @@ def fetch_hn_search(src: dict[str, Any]) -> list[dict[str, Any]]:
 def fetch_getonbrd(src: dict[str, Any]) -> list[dict[str, Any]]:
     cat = src.get("category", "programming")
     limit = int(src.get("limit", 30))
-    url = f"https://www.getonbrd.com/api/v0/categories/{cat}/jobs?per_page={min(50, limit)}&page=1"
-    rows = (http_get_json(url, timeout=20) or {}).get("data") or []
+    queries = [q for q in (src.get("queries") or []) if q]
+    if queries:
+        # Recherche par mots-clés (WordPress, PHP…) : télétravail ou pays ciblés (ex. Chili, y compris hybride)
+        rows, seen = [], set()
+        for q in queries:
+            url = f"https://www.getonbrd.com/api/v0/search/jobs?query={urllib.parse.quote(q)}&per_page=50"
+            for r in (http_get_json(url, timeout=20) or {}).get("data") or []:
+                if r.get("id") not in seen:
+                    seen.add(r.get("id"))
+                    rows.append(r)
+    else:
+        url = f"https://www.getonbrd.com/api/v0/categories/{cat}/jobs?per_page={min(50, limit)}&page=1"
+        rows = (http_get_json(url, timeout=20) or {}).get("data") or []
+    countries = {c.lower() for c in (src.get("countries") or [])}
     items: list[dict[str, Any]] = []
     for r in rows:
         attr = r.get("attributes") or {}
-        if src.get("remote_only", True) and not attr.get("remote"):
+        in_country = bool(countries) and bool(countries.intersection(str(c).lower() for c in (attr.get("countries") or [])))
+        if src.get("remote_only", True) and not attr.get("remote") and not in_country:
             continue
         title = attr.get("title") or ""
         sal = ""
@@ -342,7 +421,7 @@ def fetch_getonbrd(src: dict[str, Any]) -> list[dict[str, Any]]:
                 body=body,
                 author=(attr.get("remote_zone") or "LATAM / Remote"),
                 published_at=parse_dt_iso(attr.get("published_at")),
-                tags=["Get on Brd", "Remote", attr.get("category_name") or cat],
+                tags=["Get on Brd", "Remote" if attr.get("remote") else ", ".join(attr.get("countries") or []), attr.get("category_name") or cat],
                 meta={"min_salary": attr.get("min_salary"), "max_salary": attr.get("max_salary")},
             )
         )
@@ -405,14 +484,32 @@ def fetch_jobicy(src: dict[str, Any]) -> list[dict[str, Any]]:
 
 def fetch_himalayas(src: dict[str, Any]) -> list[dict[str, Any]]:
     limit = int(src.get("limit", 30))
-    url = f"https://himalayas.app/jobs/api?limit={min(50, limit * 2)}"
-    jobs = (http_get_json(url, timeout=20) or {}).get("jobs") or []
+    queries = [q.strip() for q in (src.get("queries") or [src.get("query") or ""]) if q and q.strip()]
+    query = queries[0] if queries else ""
+    eligible = {c.lower() for c in (src.get("eligible_countries") or DEFAULT_ELIGIBLE_COUNTRIES)}
+    if queries:
+        # Recherche par mots-clés (ex. WordPress), en ne gardant que les postes ouverts depuis nos pays
+        jobs, seen = [], set()
+        for q in queries:
+            url = f"https://himalayas.app/jobs/api/search?q={urllib.parse.quote(q)}&limit=50"
+            for j in (http_get_json(url, timeout=20) or {}).get("jobs") or []:
+                key = j.get("guid") or j.get("applicationLink") or j.get("title")
+                if key not in seen:
+                    seen.add(key)
+                    jobs.append(j)
+    else:
+        url = f"https://himalayas.app/jobs/api?limit={min(50, limit * 2)}"
+        jobs = (http_get_json(url, timeout=20) or {}).get("jobs") or []
     items: list[dict[str, Any]] = []
     for j in jobs:
         title = j.get("title") or ""
         cats = " ".join(j.get("categories") or [])
         if not TECH_ROLE_RE.search(f"{title} {cats}"):
             continue
+        if query:
+            restrictions = [str(x).lower() for x in (j.get("locationRestrictions") or [])]
+            if restrictions and not eligible.intersection(restrictions):
+                continue
         company = j.get("companyName") or ""
         sal = ""
         if j.get("minSalary") or j.get("maxSalary"):
@@ -503,11 +600,13 @@ def fetch_tabnews(src: dict[str, Any]) -> list[dict[str, Any]]:
 def fetch_boamp(src: dict[str, Any]) -> list[dict[str, Any]]:
     """Appels d'offres publics web/applicatifs ouverts en France via l'API OpenData officielle du BOAMP."""
     limit = int(src.get("limit", 25))
-    where = (
-        '(search(objet,"site internet") OR search(objet,"site web") OR search(objet,"application web") '
-        'OR search(objet,"plateforme web") OR search(objet,"refonte du site") OR search(objet,"développement web") '
-        'OR search(objet,"accessibilité numérique") OR search(objet,"portail web")) AND nature="APPEL_OFFRE"'
+    terms = (
+        "site internet", "site web", "sites internet", "application web", "plateforme web", "refonte du site",
+        "refonte de site", "développement web", "accessibilité numérique", "portail web", "wordpress", "woocommerce",
+        "drupal", "joomla", "prestashop", "site vitrine", "boutique en ligne", "e-commerce", "intranet", "extranet",
+        "tierce maintenance applicative",
     )
+    where = "(" + " OR ".join(f'search(objet,"{t}")' for t in terms) + ') AND nature="APPEL_OFFRE"'
     url = (
         "https://boamp-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/boamp/records?"
         f"limit={min(50, limit)}&order_by=dateparution%20DESC&where={urllib.parse.quote(where)}"
@@ -522,6 +621,9 @@ def fetch_boamp(src: dict[str, Any]) -> list[dict[str, Any]]:
         idweb = str(r.get("idweb") or "")
         buyer = r.get("nomacheteur") or "Acheteur public"
         objet = r.get("objet") or ""
+        # La recherche plein texte du BOAMP est large (« multi sites », « maintenance des bâtiments »…)
+        if not TENDER_WEB_RE.search(objet):
+            continue
         avis_url = r.get("url_avis") or f"https://www.boamp.fr/pages/avis/?q=idweb:{idweb}"
         dl_txt = deadline[:10] if deadline else "Non précisée"
         body = (
@@ -541,6 +643,159 @@ def fetch_boamp(src: dict[str, Any]) -> list[dict[str, Any]]:
                 published_at=parse_dt_iso(r.get("dateparution")),
                 tags=["BOAMP", "Appel d'offres", "FR"],
                 meta={"deadline": dl_txt, "idweb": idweb},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+SIMAP_WEB_TITLE_RE = re.compile(
+    r"(web|site internet|internet|wordpress|drupal|typo3|joomla|\bcms\b|portail|portal|"
+    r"plateforme (?:web|numérique|digitale|en ligne)|online|e-?shop|onlineshop|e-?commerce|application|"
+    r"applikation|applicazione|logiciel|software|digital|numérique|intranet|extranet)",
+    re.I,
+)
+
+
+def fetch_simap(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres publics suisses (simap.ch, API publique officielle) liés au web."""
+    limit = int(src.get("limit", 25))
+    max_age = int(src.get("max_age_days", 45))
+    # L'API ne gère bien que des mots-clés simples : une requête par mot-clé, puis filtre sur le titre
+    keywords = src.get("keywords") or [
+        "wordpress", "website", "webseite", "internetauftritt", "webapplikation", "drupal", "typo3",
+        "joomla", "onlineshop", "portail", "webportal",
+    ]
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=max_age)).strftime("%Y-%m-%d")
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    last_err: Exception | None = None
+    for kw in keywords:
+        url = "https://www.simap.ch/api/publications/v2/project/project-search?" + urllib.parse.urlencode(
+            {"search": kw, "lang": "fr"}
+        )
+        try:
+            projects = (http_get_json(url, timeout=20) or {}).get("projects") or []
+        except Exception as e:  # une requête en échec ne doit pas bloquer les autres mots-clés
+            last_err = e
+            continue
+        for p in projects:
+            pid = str(p.get("id") or "")
+            if not pid or pid in seen:
+                continue
+            seen.add(pid)
+            if (p.get("publicationDate") or "") < cutoff:
+                continue
+            if p.get("projectSubType") not in (None, "", "service"):
+                continue
+            titles = p.get("title") or {}
+            title = titles.get("fr") or titles.get("en") or titles.get("de") or titles.get("it") or ""
+            all_titles = " ".join(str(v) for v in titles.values() if v)
+            if not SIMAP_WEB_TITLE_RE.search(all_titles):
+                continue
+            offices = p.get("procOfficeName") or {}
+            buyer = offices.get("fr") or offices.get("de") or offices.get("en") or offices.get("it") or "Acheteur public"
+            body = (
+                f"Acheteur public : {buyer}\n"
+                f"Type : {p.get('projectType') or ''} / {p.get('projectSubType') or ''} ({p.get('processType') or ''})\n"
+                f"Publication : {p.get('publicationDate') or ''} · N° {p.get('projectNumber') or ''}\n\n"
+                f"Objet du marché : {all_titles}"
+            )
+            items.append(
+                build_lead(
+                    src,
+                    external_key=pid,
+                    url=f"https://www.simap.ch/fr/project-detail/{pid}",
+                    title=f"[simap.ch] {title[:240]}",
+                    body=body,
+                    author=buyer,
+                    published_at=parse_dt_iso(p.get("publicationDate")),
+                    tags=["simap.ch", "Appel d'offres", "CH"],
+                    meta={"project_number": p.get("projectNumber") or ""},
+                )
+            )
+            if len(items) >= limit:
+                return items
+    if not items and not seen and last_err is not None:
+        raise last_err
+    return items
+
+
+def fetch_swissdevjobs(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Offres tech en Suisse (swissdevjobs.ch, flux public) : uniquement les postes en télétravail."""
+    limit = int(src.get("limit", 25))
+    rows = http_get_json("https://swissdevjobs.ch/api/jobsLight", timeout=25) or []
+    items: list[dict[str, Any]] = []
+    for j in rows if isinstance(rows, list) else []:
+        if str(j.get("workplace") or "").lower() != "remote":
+            continue
+        title = j.get("name") or ""
+        company = j.get("company") or ""
+        techs = j.get("technologies") or []
+        sal = ""
+        if j.get("annualSalaryFrom") or j.get("annualSalaryTo"):
+            sal = f"Salaire annuel : {j.get('annualSalaryFrom') or '?'} - {j.get('annualSalaryTo') or '?'} CHF\n"
+        body = (
+            sal
+            + f"{company} · {j.get('actualCity') or j.get('cityCategory') or 'Suisse'} · {j.get('jobType') or ''} · "
+            f"{j.get('expLevel') or ''} · langue : {j.get('language') or '?'}\n"
+            f"Technologies : {', '.join(str(t) for t in techs)}"
+        )
+        slug = j.get("jobUrl") or j.get("_id") or title
+        items.append(
+            build_lead(
+                src,
+                external_key=str(j.get("_id") or slug),
+                url=f"https://swissdevjobs.ch/jobs/{slug}",
+                title=f"{title} — {company}" if company else title,
+                body=body,
+                author=company,
+                published_at=parse_dt_iso(j.get("activeFrom")),
+                tags=["SwissDevJobs", "CH", "Remote"] + [str(t) for t in techs[:3]],
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+MERCADOPUBLICO_WEB_RE = re.compile(
+    r"(sitio web|sitios web|p[aá]gina web|portal web|portal|plataforma web|plataforma digital|desarrollo web|"
+    r"desarrollo de software|aplicaci[oó]n web|wordpress|tienda online|e-?commerce|intranet|software)",
+    re.I,
+)
+
+
+def fetch_mercadopublico(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Licitations publiques chiliennes (API Mercado Público / ChileCompra). Nécessite un ticket gratuit."""
+    ticket = (src.get("ticket") or "").strip()
+    if not ticket:
+        raise RuntimeError("Ticket API Mercado Público manquant : demande-le sur api.mercadopublico.cl puis ajoute-le à la source.")
+    limit = int(src.get("limit", 25))
+    url = "https://api.mercadopublico.cl/servicios/v1/publico/licitaciones.json?" + urllib.parse.urlencode(
+        {"estado": "activas", "ticket": ticket}
+    )
+    data = http_get_json(url, timeout=30) or {}
+    rows = data.get("Listado") or []
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        name = r.get("Nombre") or ""
+        if not MERCADOPUBLICO_WEB_RE.search(name):
+            continue
+        code = str(r.get("CodigoExterno") or "")
+        deadline = r.get("FechaCierre") or ""
+        items.append(
+            build_lead(
+                src,
+                external_key=code or name,
+                url=f"https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion={code}",
+                title=f"[Mercado Público] {name[:240]}",
+                body=f"Licitación {code}\nFecha de cierre : {deadline or 'No indicada'}\n\nObjeto : {name}",
+                author="ChileCompra",
+                published_at=utcnow_iso(),
+                tags=["Mercado Público", "Licitación", "CL"],
+                meta={"deadline": deadline, "code": code},
             )
         )
         if len(items) >= limit:
@@ -581,6 +836,260 @@ def fetch_github_bounties(src: dict[str, Any]) -> list[dict[str, Any]]:
             )
         )
     return items
+
+
+def fetch_freework(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Missions freelance Free-Work (France) en télétravail total, limitées aux métiers du développement web."""
+    limit = int(src.get("limit", 40))
+    remote = src.get("remote_mode", "full")
+    items: list[dict[str, Any]] = []
+    for page in range(1, int(src.get("pages", 2)) + 1):
+        url = (
+            "https://www.free-work.com/api/job_postings?"
+            f"contracts=contractor&remoteMode={urllib.parse.quote(remote)}&itemsPerPage=50&page={page}"
+        )
+        data = http_get_json(url, headers={"Accept": "application/ld+json"}, timeout=25) or {}
+        rows = data.get("hydra:member") or []
+        for m in rows:
+            if "contractor" not in (m.get("contracts") or []):
+                continue
+            title = m.get("title") or ""
+            skills = [s.get("name") for s in (m.get("skills") or []) if isinstance(s, dict) and s.get("name")]
+            job = m.get("job") or {}
+            if not (DEV_TITLE_RE.search(title) or any(WEB_STACK_SKILL_RE.match(sk.strip()) for sk in skills)):
+                continue
+            company = (m.get("company") or {}).get("name") or ""
+            loc = m.get("location") or {}
+            where = ", ".join(x for x in (loc.get("locality"), loc.get("adminLevel1"), loc.get("country")) if x)
+            duration = f"{m.get('durationValue')} {m.get('durationPeriod')}" if m.get("durationValue") else ""
+            head = " · ".join(
+                x for x in (
+                    company,
+                    where,
+                    "Télétravail total" if m.get("remoteMode") == "full" else f"Télétravail : {m.get('remoteMode')}",
+                    f"TJM {m['dailySalary']}" if m.get("dailySalary") else "",
+                    f"Durée {duration}" if duration else "",
+                ) if x
+            )
+            body = head + "\n" + (f"Compétences : {', '.join(skills[:12])}\n" if skills else "") + clean_html(
+                "\n".join(filter(None, [m.get("description"), m.get("candidateProfile")])), limit=2200
+            )
+            job_slug = job.get("slug") or job.get("nameForUserSlug") or "developpeur"
+            items.append(
+                build_lead(
+                    src,
+                    external_key=str(m.get("id") or m.get("slug")),
+                    url=f"https://www.free-work.com/fr/tech-it/job-mission/{job_slug}/{m.get('slug')}",
+                    title=title,
+                    body=body,
+                    author=company,
+                    published_at=parse_dt_iso(m.get("publishedAt") or m.get("createdAt")),
+                    tags=["Free-Work", "Freelance", "Remote" if m.get("remoteMode") == "full" else "", m.get("dailySalary") or ""] + skills[:3],
+                    meta={"daily_rate": m.get("dailySalary"), "remote_mode": m.get("remoteMode")},
+                )
+            )
+        if len(rows) < 50 or len(items) >= limit:
+            break
+    return items[:limit]
+
+
+_WORKANA_AGO_RE = re.compile(r"(\d+)\s*(minuto|minute|hora|hour|d[ií]a|day|semana|week|mes|m[eê]s|month)", re.I)
+
+
+def _workana_published(label: str) -> str:
+    m = _WORKANA_AGO_RE.search(label or "")
+    if not m:
+        return utcnow_iso()
+    n, unit = int(m.group(1)), m.group(2).lower()
+    if unit.startswith(("minut",)):
+        delta = timedelta(minutes=n)
+    elif unit.startswith(("hora", "hour")):
+        delta = timedelta(hours=n)
+    elif unit.startswith(("semana", "week")):
+        delta = timedelta(weeks=n)
+    elif unit.startswith(("mes", "mês", "month")):
+        delta = timedelta(days=30 * n)
+    else:
+        delta = timedelta(days=n)
+    return (datetime.now(timezone.utc) - delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def fetch_workana(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Projets freelance Workana (Amérique latine), via le JSON public de la page de recherche."""
+    limit = int(src.get("limit", 40))
+    pages = int(src.get("pages", 2))
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for search in src.get("searches") or [{"language": "es", "category": "it-programming"}]:
+        for page in range(1, pages + 1):
+            url = "https://www.workana.com/jobs?" + urllib.parse.urlencode({**search, "page": page})
+            data = http_get_json(url, headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}, timeout=25)
+            rows = ((data or {}).get("results") or {}).get("results") or []
+            for r in rows:
+                slug = r.get("slug") or ""
+                if not slug or slug in seen:
+                    continue
+                seen.add(slug)
+                raw_title = r.get("title") or ""
+                t_m = re.search(r'title="([^"]+)"', raw_title)
+                title = html.unescape(t_m.group(1)) if t_m else clean_html(raw_title, limit=200)
+                skills = [s.get("anchorText") for s in (r.get("skills") or []) if isinstance(s, dict) and s.get("anchorText")]
+                budget = clean_html(str(r.get("budget") or ""), limit=80)
+                head = " · ".join(x for x in (f"Budget {budget}" if budget else "", "Paiement vérifié" if r.get("hasVerifiedPaymentMethod") else "") if x)
+                body = (head + "\n" if head else "") + (f"Compétences : {', '.join(skills[:10])}\n" if skills else "") + clean_html(r.get("description") or "", limit=2200)
+                items.append(
+                    build_lead(
+                        src,
+                        external_key=slug,
+                        url=f"https://www.workana.com/job/{slug}",
+                        title=title,
+                        body=body,
+                        author=r.get("authorName") or "",
+                        published_at=_workana_published(str(r.get("postedDate") or "")),
+                        tags=["Workana", budget] + skills[:4],
+                        meta={"budget": budget},
+                    )
+                )
+            if len(rows) < 5:
+                break
+    return items[: limit * 3]
+
+
+SWISS_WEB_ROLE_RE = re.compile(
+    r"(web-?entwickl|webentwickl|web developer|développeur|developpeur|d[ée]veloppeu|entwickler|developer|"
+    r"full[ -]?stack|front[ -]?end|back[ -]?end|php|wordpress|drupal|typo3|webmaster|web-?applikation|"
+    r"software engineer|int[ée]grateur web|\bweb\b)",
+    re.I,
+)
+
+
+def fetch_jobsch(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Offres suisses jobs.ch / jobup.ch (recherche publique), limitées aux métiers du développement web."""
+    limit = int(src.get("limit", 40))
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    last_err: Exception | None = None
+    for host in src.get("hosts") or ["www.jobs.ch", "www.jobup.ch"]:
+        for q in src.get("queries") or ["développeur web"]:
+            url = f"https://{host}/api/v1/public/search?query={urllib.parse.quote(q)}&rows=20"
+            try:
+                docs = (http_get_json(url, timeout=20) or {}).get("documents") or []
+            except Exception as e:  # le site coupe parfois les requêtes rapprochées : on passe à la suivante
+                last_err = e
+                time.sleep(2)
+                continue
+            time.sleep(0.6)
+            for d in docs:
+                jid = str(d.get("job_id") or "")
+                title = d.get("title") or ""
+                if not jid or jid in seen or not SWISS_WEB_ROLE_RE.search(title):
+                    continue
+                seen.add(jid)
+                links = d.get("_links") or {}
+                link = (links.get("detail_fr") or links.get("detail_de") or links.get("detail_en") or {}).get("href") or f"https://{host}"
+                grades = d.get("employment_grades") or []
+                rate = f"{min(grades)}-{max(grades)} %" if len(grades) > 1 else (f"{grades[0]} %" if grades else "")
+                head = " · ".join(x for x in (d.get("company_name") or "", d.get("place") or "", f"Taux d'occupation {rate}" if rate else "") if x)
+                items.append(
+                    build_lead(
+                        src,
+                        external_key=jid,
+                        url=link,
+                        title=title,
+                        body=head + "\n" + clean_html(d.get("preview") or "", limit=1500),
+                        author=d.get("company_name") or "",
+                        published_at=parse_dt_iso(d.get("publication_date")),
+                        tags=[host.replace("www.", ""), "Suisse", d.get("place") or "", rate],
+                    )
+                )
+    if not items and last_err is not None:
+        raise last_err
+    return items[:limit]
+
+
+def fetch_github_issues(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Issues GitHub servant de tableau d'offres (ex. dépôts « vagas » brésiliens), filtrées par regex."""
+    limit = int(src.get("limit", 30))
+    # API « issues » de chaque dépôt (la recherche GitHub sans compte est trop vite limitée)
+    rows: list[dict[str, Any]] = []
+    for repo_name in src.get("repos") or ["frontendbr/vagas"]:
+        url = f"https://api.github.com/repos/{repo_name}/issues?state=open&sort=created&direction=desc&per_page=30"
+        for it in http_get_json(url, headers={"Accept": "application/vnd.github+json"}, timeout=20) or []:
+            if isinstance(it, dict) and not it.get("pull_request"):
+                rows.append(it)
+    rows.sort(key=lambda it: it.get("created_at") or "", reverse=True)
+    include = re.compile(src["include_regex"], re.I) if src.get("include_regex") else None
+    items: list[dict[str, Any]] = []
+    for it in rows:
+        title = it.get("title") or ""
+        labels = [l.get("name", "") for l in (it.get("labels") or []) if isinstance(l, dict)]
+        if include and not include.search(f"{title} {' '.join(labels)}"):
+            continue
+        repo = "/".join((it.get("repository_url") or "").split("/")[-2:])
+        items.append(
+            build_lead(
+                src,
+                external_key=str(it.get("id") or it.get("html_url")),
+                url=it.get("html_url") or "https://github.com",
+                title=title,
+                body=(f"Labels : {', '.join(labels)}\n" if labels else "") + clean_html(it.get("body") or "", limit=2200),
+                author=(it.get("user") or {}).get("login") or repo,
+                published_at=parse_dt_iso(it.get("created_at")),
+                tags=[repo] + labels[:5],
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+def fetch_adzuna(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Agrégateur Adzuna (France, Suisse, Brésil…) : clés gratuites sur developer.adzuna.com."""
+    app_id = (src.get("app_id") or "").strip()
+    app_key = (src.get("app_key") or "").strip()
+    if not app_id or not app_key:
+        raise RuntimeError("Clés Adzuna manquantes : crée-les gratuitement sur developer.adzuna.com puis renseigne-les (bouton Clé)")
+    limit = int(src.get("limit", 40))
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for country in src.get("countries") or ["fr"]:
+        for q in src.get("queries") or ["wordpress"]:
+            params = {
+                "app_id": app_id,
+                "app_key": app_key,
+                "what": q,
+                "results_per_page": 30,
+                "max_days_old": int(src.get("max_age_days", 14)),
+                "sort_by": "date",
+                "content-type": "application/json",
+            }
+            params.update(src.get("extra_params") or {})
+            url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/1?" + urllib.parse.urlencode(params)
+            for j in (http_get_json(url, timeout=25) or {}).get("results") or []:
+                jid = str(j.get("id") or j.get("redirect_url") or "")
+                title = clean_html(j.get("title") or "", limit=200)
+                if not jid or jid in seen or not WEB_DEV_ROLE_RE.search(title):
+                    continue
+                seen.add(jid)
+                company = (j.get("company") or {}).get("display_name") or ""
+                where = (j.get("location") or {}).get("display_name") or country.upper()
+                sal = ""
+                if j.get("salary_min") or j.get("salary_max"):
+                    sal = f"Salaire {j.get('salary_min') or '?'} - {j.get('salary_max') or '?'}"
+                head = " · ".join(x for x in (company, where, j.get("contract_type") or "", j.get("contract_time") or "", sal) if x)
+                items.append(
+                    build_lead(
+                        src,
+                        external_key=jid,
+                        url=j.get("redirect_url") or "https://www.adzuna.com",
+                        title=title,
+                        body=head + "\n" + clean_html(j.get("description") or "", limit=2000),
+                        author=company,
+                        published_at=parse_dt_iso(j.get("created")),
+                        tags=["Adzuna", country.upper(), j.get("contract_type") or "", j.get("contract_time") or ""],
+                    )
+                )
+    return items[:limit]
 
 
 # --------------------------------------------------------------------------- RSS / Atom & Reddit
@@ -639,17 +1148,47 @@ def _parse_atom_rss_entries(raw: bytes) -> list[dict[str, Any]]:
 
 
 def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
-    url = src["url"]
+    urls = [u for u in (src.get("urls") or [src.get("url")]) if u]
+    url = urls[0]
     limit = int(src.get("limit", 25))
     kw_filter = src.get("keyword_filter")
-    raw = http_get(url, timeout=20)
-    entries = _parse_atom_rss_entries(raw)
+    # Plusieurs flux possibles (ex. compétences Freelancer) : la limite s'applique à chaque flux
+    entries, seen, last_err = [], set(), None
+    for u in urls:
+        try:
+            feed_entries = _parse_atom_rss_entries(http_get(u, timeout=20))
+        except Exception as e:  # un flux en panne ne bloque pas les autres
+            last_err = e
+            continue
+        for e in feed_entries[: limit * 2]:
+            key = e.get("id") or e.get("url")
+            if key not in seen:
+                seen.add(key)
+                entries.append(e)
+    if not entries and last_err is not None:
+        raise last_err
+    limit = limit * len(urls)
     items: list[dict[str, Any]] = []
     for e in entries:
         title = e.get("title") or ""
         body = e.get("body") or ""
         if kw_filter == "funding" and not FUNDING_RE.search(f"{title}\n{clean_html(body, limit=600)}"):
             continue
+        if kw_filter == "web" and not WEB_JOB_RE.search(f"{title}\n{clean_html(body, limit=600)}"):
+            continue
+        if kw_filter == "wp_rescue" and (
+            title.startswith("Reply To:") or not WP_RESCUE_RE.search(f"{title}\n{clean_html(body, limit=800)}")
+        ):
+            continue
+        if kw_filter == "dev_title" and not DEV_TITLE_RE.search(title):
+            continue
+        if kw_filter == "web_strict" and not WEB_STRICT_RE.search(f"{title}\n{clean_html(body, limit=300)}"):
+            continue
+        if kw_filter == "codeur_dev":
+            cats_line = CODEUR_CATS_LINE_RE.search(html.unescape(body))
+            probe = cats_line.group(1) if cats_line else title
+            if not (CODEUR_DEV_CATS_RE.search(probe) if cats_line else WEB_JOB_RE.search(probe)):
+                continue
         items.append(
             build_lead(
                 src,
@@ -817,10 +1356,30 @@ FETCHERS = {
     "arbeitnow": fetch_arbeitnow,
     "tabnews": fetch_tabnews,
     "boamp": fetch_boamp,
+    "simap": fetch_simap,
+    "swissdevjobs": fetch_swissdevjobs,
+    "mercadopublico": fetch_mercadopublico,
     "github_bounties": fetch_github_bounties,
+    "github_issues": fetch_github_issues,
+    "freework": fetch_freework,
+    "workana": fetch_workana,
+    "jobsch": fetch_jobsch,
+    "adzuna": fetch_adzuna,
     "reddit": fetch_reddit,
     "rss": fetch_rss,
 }
+
+
+def apply_source_filters(src: dict[str, Any], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Filtres communs à toutes les sources : ancienneté maximale et titres à exclure."""
+    max_age = src.get("max_age_days")
+    if max_age:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=int(max_age))).strftime("%Y-%m-%dT%H:%M:%S")
+        items = [it for it in items if (it.get("published_at") or "9999") >= cutoff]
+    if src.get("exclude_regex"):
+        rx = re.compile(src["exclude_regex"], re.I)
+        items = [it for it in items if not rx.search(it.get("title") or "")]
+    return items
 
 
 def run_single_source(src: dict[str, Any], db: LeadDB, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -834,7 +1393,7 @@ def run_single_source(src: dict[str, Any], db: LeadDB, cfg: dict[str, Any] | Non
         return {"source_id": sid, "name": sname, "status": "error", "fetched": 0, "new": 0, "error": err}
 
     try:
-        items = fetcher(src, cfg) if stype == "reddit" else fetcher(src)
+        items = apply_source_filters(src, fetcher(src, cfg) if stype == "reddit" else fetcher(src))
         fetched, new_count = db.upsert_leads(items)
         db.record_source_run(sid, sname, stype, "ok", fetched, new_count, "")
         log.info("Source %s : %d récupérés, %d nouveaux", sid, fetched, new_count)

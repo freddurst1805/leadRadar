@@ -22,6 +22,7 @@ CRM_STATUSES = (
 )
 
 CATEGORIES = (
+    "web_project",
     "ai_rescue",
     "freelance",
     "audit_legacy",
@@ -306,6 +307,47 @@ class LeadDB:
                     lead_id,
                 ),
             )
+
+    def rescore_heuristics(self, scorer: Any) -> tuple[int, int]:
+        """Recalcule le score heuristique de tous les leads (après un changement des règles de notation).
+
+        `scorer(lead_dict)` renvoie le dict de `score_lead_heuristic`. Le score effectif suit le nouveau score
+        heuristique tant que l'IA n'a pas noté le lead. Retourne (leads traités, scores modifiés).
+        """
+        changed = 0
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, source_id, source_type, title, body, lang, is_manual, heuristic_score, "
+                "heuristic_category, ai_score, ai_category FROM leads"
+            ).fetchall()
+            for r in rows:
+                res = scorer(dict(r))
+                h_score = int(res["heuristic_score"])
+                h_cat = res["heuristic_category"]
+                if h_score != r["heuristic_score"] or h_cat != r["heuristic_category"]:
+                    changed += 1
+                eff_score = r["ai_score"] if r["ai_score"] is not None else h_score
+                eff_cat = r["ai_category"] or h_cat
+                conn.execute(
+                    """
+                    UPDATE leads SET
+                        heuristic_score = ?,
+                        heuristic_category = ?,
+                        heuristic_signals_json = ?,
+                        effective_score = ?,
+                        effective_category = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        h_score,
+                        h_cat,
+                        json.dumps(res.get("heuristic_signals") or [], ensure_ascii=False),
+                        eff_score,
+                        eff_cat,
+                        r["id"],
+                    ),
+                )
+        return len(rows), changed
 
     def reset_ai_for_profile(self, new_profile_hash: str) -> int:
         with self._lock, self._connect() as conn:

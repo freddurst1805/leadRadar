@@ -39,6 +39,7 @@ python leadradar.py --nightly    # Lance la routine complète (collecte + IA + b
 python leadradar.py --fetch      # Collecte immédiate avec résumé par source
 python leadradar.py --analyze    # Qualification IA des leads en attente
 python leadradar.py --export     # Export du briefing dans exports/briefing-du-jour.md
+python leadradar.py --rescore    # Recalcule le score heuristique de tous les leads (après un changement de règles)
 python leadradar.py --no-open    # Serveur en fond sans ouvrir la fenêtre
 ```
 
