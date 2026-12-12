@@ -99,9 +99,11 @@ DEV_TITLE_RE = re.compile(
     re.I,
 )
 # Projets de places de marché : il faut un vrai sujet web (site, boutique, CMS, PHP…)
+# (« site », « store » ou « shop » seuls attrapaient des plans de chantier et des offres de vente)
 WEB_STRICT_RE = re.compile(
-    r"(website|web ?site|site web|sitio web|\bsite\b|web ?app|wordpress|woocommerce|elementor|divi|shopify|"
-    r"wix|webflow|\bcms\b|\bphp\b|laravel|symfony|landing ?page|e-?commerce|online store|\bstore\b|\bshop\b|"
+    r"(website|web ?site|site web|site internet|sitio web|web ?app|wordpress|woocommerce|elementor|divi|shopify|"
+    r"wix|webflow|\bcms\b|\bphp\b|laravel|symfony|landing ?page|e-?commerce|online (store|shop)|web ?shop|"
+    r"tienda (online|en l[ií]nea|virtual)|loja virtual|boutique en ligne|"
     r"plugin|\btheme\b|front-?end|html|css|seo)",
     re.I,
 )
@@ -1379,7 +1381,18 @@ def apply_source_filters(src: dict[str, Any], items: list[dict[str, Any]]) -> li
     if src.get("exclude_regex"):
         rx = re.compile(src["exclude_regex"], re.I)
         items = [it for it in items if not rx.search(it.get("title") or "")]
-    return items
+    # Même annonce publiée plusieurs fois (reposts « -- 2 », offres identiques d'une même entreprise) :
+    # même titre ET même début de texte, pour garder deux projets différents au titre générique.
+    seen: set[tuple[str, str]] = set()
+    unique: list[dict[str, Any]] = []
+    for it in items:
+        title = re.sub(r"\s*--\s*\d+\s*$", "", (it.get("title") or "").strip().lower())
+        key = (re.sub(r"\s+", " ", title), re.sub(r"\s+", " ", (it.get("body") or "").lower())[:150])
+        if key[0] and key in seen:
+            continue
+        seen.add(key)
+        unique.append(it)
+    return unique
 
 
 def run_single_source(src: dict[str, Any], db: LeadDB, cfg: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -86,6 +86,19 @@ DEFAULT_OFFERS = [
     },
 ]
 
+# Titres à écarter sur les places de marché généralistes (Freelancer…) : pas du développement web
+FREELANCE_MARKET_EXCLUDE = (
+    r"(sales (call|rep|agent|executive|manager|closer)|representative|virtual assistant|data entry|appointment setter|telemarket|cold call|"
+    r"lead generation|client acquisition|referral|\btest(ing|er)?\b|translat|voice ?over|video|logo|"
+    r"ad campaign|\bads\b|social media|copywrit|presentation|site plan|recruit)"
+)
+# Missions Free-Work sur des technologies hors développement web
+FREEWORK_EXCLUDE = (
+    r"(\bcobol\b|mainframe|as/?400|guidewire|salesforce|servicenow|\bsap\b|\babap\b|dynamics 365|"
+    r"peoplesoft|siebel|\bpega\b|mulesoft|tibco|informatica|\bqlik|power ?bi|tableau|"
+    r"data (engineer|scientist|analyst)|embedded|embarqu|firmware|devops|\bsre\b|r[ée]seau|network|windev|delphi)"
+)
+
 # Sources automatiquement collectables (APIs officielles, Discourse JSON/RSS, TabNews, Get on Brd, RSS)
 DEFAULT_SOURCES = [
     # --- Discourse : Forums IA, Vibe-Coding, E-commerce & No-Code (catégories exactes vérifiées) ---
@@ -420,7 +433,7 @@ DEFAULT_SOURCES = [
         "id": "freelancer-wordpress",
         "type": "rss",
         "name": "Freelancer.com · WordPress, WooCommerce, Elementor, Divi, Shopify",
-        "rev": 1,
+        "rev": 2,
         "urls": [
             "https://www.freelancer.com/rss/job_wordpress.xml",
             "https://www.freelancer.com/rss/job_woocommerce.xml",
@@ -430,6 +443,8 @@ DEFAULT_SOURCES = [
             "https://www.freelancer.com/rss/job_shopify.xml",
         ],
         "keyword_filter": "web_strict",
+        # Annonces hors développement qui passent le filtre web (vente, saisie, marketing, tests…)
+        "exclude_regex": FREELANCE_MARKET_EXCLUDE,
         # Place de marché mondiale à petits budgets : score de base bas et plafond, l'IA trie ensuite
         "base_score": 2,
         "max_score": 6,
@@ -457,12 +472,15 @@ DEFAULT_SOURCES = [
         "id": "freelancer-php-web",
         "type": "rss",
         "name": "Freelancer.com · PHP, Laravel, création de sites (EN)",
+        "rev": 1,
         "urls": [
             "https://www.freelancer.com/rss/job_php.xml",
             "https://www.freelancer.com/rss/job_laravel.xml",
             "https://www.freelancer.com/rss/job_website-design.xml",
         ],
         "keyword_filter": "web_strict",
+        # Annonces hors développement qui passent le filtre web (vente, saisie, marketing, tests…)
+        "exclude_regex": FREELANCE_MARKET_EXCLUDE,
         # Très gros volume, petits budgets : score bas, l'IA garde les meilleurs
         "base_score": 2,
         "max_score": 5,
@@ -513,6 +531,8 @@ DEFAULT_SOURCES = [
         "id": "freework-remote-fr",
         "type": "freework",
         "name": "Free-Work · Missions freelance web en télétravail total (FR)",
+        "rev": 1,
+        "exclude_regex": FREEWORK_EXCLUDE,
         "lang": "fr",
         "group": "francophone",
         "default_category": "freelance",

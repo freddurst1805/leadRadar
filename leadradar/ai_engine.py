@@ -491,7 +491,9 @@ class LeadAnalyzer:
         raw = client.chat(
             self._build_system_prompt(),
             json.dumps(payload, ensure_ascii=False),
-            max_tokens=240 * len(batch) + 300,
+            # Les champs texte (résumé, angle de réponse…) dépassent souvent 300 tokens par lead :
+            # une limite trop basse tronque le JSON et rend tout le lot illisible.
+            max_tokens=450 * len(batch) + 400,
             json_schema=_lead_rating_schema(len(batch)),
             timeout=420,
         )
@@ -607,9 +609,29 @@ class LeadAnalyzer:
                     if self.cancel_requested or self.stopping:
                         log.info("Analyse IA interrompue à la demande de l'utilisateur")
                         break
-                    log.warning("Erreur sur un lot IA : %s", e)
-                    self.error = str(e)
-                    break
+                    if isinstance(e, LLMUnavailable):
+                        log.warning("Erreur sur un lot IA : %s", e)
+                        self.error = str(e)
+                        break
+                    # Réponse illisible (souvent tronquée) : on réessaie lead par lead au lieu
+                    # d'abandonner toute l'analyse. Un lead encore illisible est marqué « retenté ».
+                    log.warning("Lot IA illisible (%s) : nouvel essai lead par lead", e)
+                    results = {}
+                    engine_down = False
+                    for ld in batch if len(batch) > 1 else []:
+                        if self.stopping or self.cancel_requested:
+                            break
+                        try:
+                            results.update(self._rate_batch(client, [ld]))
+                        except LLMUnavailable as e2:
+                            log.warning("Erreur IA : %s", e2)
+                            self.error = str(e2)
+                            engine_down = True
+                            break
+                        except Exception as e2:
+                            log.warning("Lead %s non qualifié (réponse IA illisible) : %s", ld["id"], e2)
+                    if engine_down:
+                        break
 
                 if self.stopping or self.cancel_requested:
                     break
