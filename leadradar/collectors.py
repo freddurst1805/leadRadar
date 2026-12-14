@@ -59,9 +59,18 @@ WP_RESCUE_RE = re.compile(
     r"\b(hacked|hack|malware|virus|infected|spam injection|redirect(?:s|ing)? to|white screen|critical error|"
     r"fatal error|site (?:is )?down|can't access|cannot access|locked out|lost access|database error|"
     r"error establishing|hire|hiring|paid|pay someone|developer needed|need a developer|urgent|asap|"
-    r"migration|migrate|slow|performance)\b",
+    r"migration|migrate|slow|performance|"
+    # forums wordpress.org en espagnol, portugais et français
+    r"hackead[oa]|infectad[oa]|invadid[oa]|pirat[ée]e?|piratage|pantalla (?:en )?blanca|tela branca|[ée]cran blanc|"
+    r"error cr[ií]tico|erro cr[ií]tico|erreur critique|error fatal|erro fatal|erreur fatale|error 500|erro 500|"
+    r"no puedo (?:acceder|entrar)|n[ãa]o consigo (?:acessar|entrar)|impossible d'acc[ée]der|sitio ca[ií]do|fora do ar|"
+    r"urgente|migraci[óo]n|migra[çc][ãa]o|migrar|migrer|lent[oa]|lentid[ãa]o|"
+    r"busco (?:un |a )?(?:programador|desarrollador|freelance|experto)|procuro (?:um )?(?:programador|desenvolvedor|freelancer?)|"
+    r"contratar|cherche (?:un )?(?:d[ée]veloppeur|freelance|prestataire))\b",
     re.I,
 )
+# Réponses dans les flux bbPress de wordpress.org (anglais, espagnol, portugais, français) : on ne garde que les sujets
+WP_REPLY_TITLE_RE = re.compile(r"^(?:Reply To|Respuesta a|Responder a|R[ée]ponse [àa]|R[ée]pondre [àa])\s*:", re.I)
 # Catégories Codeur.com liées au développement (ligne « Catégories : … » de chaque projet)
 CODEUR_DEV_CATS_RE = re.compile(
     r"(développement|création de site|site e-commerce|site clé en main|gestion site web|migration ou refonte|"
@@ -652,6 +661,177 @@ def fetch_boamp(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+
+# --------------------------------------------------------------------------- APProch (achats publics à venir, FR)
+APPROCH_URL = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/projets-dachats-publics/records"
+APPROCH_TERMS = (
+    "site internet", "site web", "sites internet", "portail", "wordpress", "drupal", "application mobile",
+    "application web", "plateforme web", "refonte", "intranet", "extranet", "e-commerce", "boutique en ligne",
+    "accessibilité numérique",
+)
+
+
+def fetch_approch(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Projets d'achats publics annoncés à l'avance sur APProch (open data de l'État), limités au web et aux
+    applications de petit montant : on les voit plusieurs semaines avant l'appel d'offres."""
+    limit = int(src.get("limit", 20))
+    amounts = src.get("amounts") or ["0 - 40k€", "40k - 100k€"]
+    since = (datetime.now(timezone.utc) - timedelta(days=int(src.get("past_days", 15)))).strftime("%Y-%m-%d")
+    where = (
+        "(" + " OR ".join(f'search(libelle,"{t}") OR search(description,"{t}")' for t in APPROCH_TERMS) + ")"
+        + " AND (" + " OR ".join(f'montant_estime_du_marche="{a}"' for a in amounts) + ")"
+        + f" AND date_previsionnelle_de_publication >= date'{since}'"
+    )
+    url = APPROCH_URL + "?" + urllib.parse.urlencode(
+        {"where": where, "limit": min(100, limit * 3), "order_by": "date_previsionnelle_de_publication ASC"}
+    )
+    rows = (http_get_json(url, timeout=25) or {}).get("results") or []
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        libelle = (r.get("libelle") or "").strip()
+        desc = (r.get("description") or "").strip()
+        # « site » seul attrape des chantiers (« site de relogement ») : il faut un vrai sujet web ou numérique
+        if not TENDER_WEB_RE.search(f"{libelle}\n{desc[:400]}"):
+            continue
+        code = str(r.get("code") or libelle)
+        planned = (r.get("date_previsionnelle_de_publication") or "")[:10]
+        amount = r.get("montant_estime_du_marche") or "Non précisé"
+        depts = (r.get("departement_s_d_execution_du_marche") or "").replace("|", ", ")
+        link = r.get("lien_vers_la_consultation") or "https://projets-achats.marches-publics.gouv.fr/"
+        body = (
+            f"Projet d'achat public annoncé (pas encore d'appel d'offres)\n"
+            f"Publication prévue : {planned or 'Non précisée'}\n"
+            f"Remise des offres visée : {(r.get('date_cible_de_remise_des_offres') or '')[:10] or 'Non précisée'}\n"
+            f"Montant estimé : {amount}\n"
+            f"Procédure : {r.get('type_de_procedure') or 'Non précisée'}\n"
+            f"Départements : {depts[:120] or 'Non précisés'}\n"
+            f"Catégorie : {r.get('categorie_d_achat') or ''} · CPV {r.get('code_s_cpv') or ''}\n\n"
+            f"{desc}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=code,
+                url=link,
+                title=f"[APProch · {planned[:7] or 'à venir'}] {libelle[:230]}",
+                body=body,
+                author=f"SIREN {r.get('siren_de_l_entite_acheteuse') or '?'}",
+                # pas de date de mise en ligne dans les données : la base prend la date de découverte
+                published_at="",
+                tags=["APProch", "Achat public à venir", amount, "FR"],
+                meta={"planned": planned, "amount": amount},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+# --------------------------------------------------------------------------- 404Works (missions FR, 0 % côté freelance)
+FOURWORKS_BASE = "https://www.404works.com"
+# Le site répond 500 si on lui demande du JSON (en-tête Accept par défaut de http_get)
+FOURWORKS_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", "Accept-Language": "fr-FR,fr;q=0.9"}
+# Annonces commerciales rangées par erreur dans la catégorie Développement (« Business Developer », SDR…)
+FOURWORKS_SALES_RE = re.compile(r"business ?developer|commercial|\bsdr\b|apporteur|prospection|t[ée]l[ée]vente|vendeu", re.I)
+_FR_REL_RE = re.compile(r"il y a\s+(\d+|une?|quelques)\s+(minute|heure|jour|semaine|mois|an)", re.I)
+_FR_REL_SECONDS = {"minute": 60, "heure": 3600, "jour": 86400, "semaine": 7 * 86400, "mois": 30 * 86400, "an": 365 * 86400}
+
+
+def _fr_relative_date(txt: str) -> str:
+    """« Il y a 3 jours » → date ISO approximative (UTC) ; vide si le texte n'est pas reconnu."""
+    m = _FR_REL_RE.search(txt or "")
+    if not m:
+        return ""
+    n = m.group(1).lower()
+    qty = 1 if n in ("un", "une") else 2 if n == "quelques" else int(n)
+    when = datetime.now(timezone.utc) - timedelta(seconds=qty * _FR_REL_SECONDS[m.group(2).lower()])
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def fetch_404works(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Missions de la catégorie Développement de 404Works : liste publique, puis la page de chaque mission
+    récente pour le titre complet et la description."""
+    limit = int(src.get("limit", 20))
+    pages = int(src.get("pages", 1))
+    max_age = int(src.get("max_age_days", 30))
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=max_age)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cards: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for page in range(1, pages + 1):
+        url = f"{FOURWORKS_BASE}/fr/projects/category:{src.get('category', 'development')}" + (f"/page:{page}" if page > 1 else "")
+        raw = http_get(url, headers=FOURWORKS_HEADERS, timeout=25).decode("utf-8", "replace")
+        chunks = raw.split('class="row bloc')[1:]
+        if not chunks:
+            break
+        for ch in chunks:
+            m = re.search(r'href="/fr/project/([^"]+)"[^>]*>([^<]+)</a>', ch)
+            if not m or m.group(1) in seen:
+                continue
+            seen.add(m.group(1))
+
+            def li(cls: str, ch: str = ch) -> str:
+                mm = re.search(rf'<li class="{cls}">(.*?)</li>', ch, re.S)
+                return clean_html(mm.group(1), limit=80) if mm else ""
+
+            status = re.search(r'<span class="labelled[^"]*">([^<]+)</span>', ch)
+            if status and status.group(1).strip().lower() != "ouverte":
+                continue
+            roles = re.search(r'<p class="grey[^"]*"[^>]*>(.*?)</p>', ch, re.S)
+            props = re.search(r"(\d+)\s+propositions?", ch)
+            cards.append({
+                "slug": m.group(1),
+                "title": html.unescape(m.group(2)).strip(),
+                "where": li("pin"),
+                "when": _fr_relative_date(li("time")),
+                "budget": li("cash"),
+                "roles": clean_html(roles.group(1), limit=200) if roles else "",
+                "tags": [clean_html(t, limit=40) for t in re.findall(r'<span class="tag">(.*?)</span>', ch, re.S)][:6],
+                "proposals": int(props.group(1)) if props else 0,
+            })
+    items: list[dict[str, Any]] = []
+    for c in cards:
+        if c["when"] and c["when"] < cutoff:
+            continue
+        if FOURWORKS_SALES_RE.search(f"{c['title']}\n{c['roles']}"):
+            continue
+        title, desc = c["title"], ""
+        try:
+            page_html = http_get(f"{FOURWORKS_BASE}/fr/project/{c['slug']}", headers=FOURWORKS_HEADERS, timeout=20).decode("utf-8", "replace")
+            og = re.search(r'<meta property="og:title" content="(?:Mission )?(.+?) \| 404Works"', page_html)
+            if og:
+                title = html.unescape(og.group(1)).strip()
+            d = re.search(r"<!-- Texte de description -->(.*?)(?:<h4|<!-- /|</div>)", page_html, re.S)
+            if d:
+                desc = d.group(1)
+        except Exception as e:  # la liste suffit si une page de mission ne répond pas
+            log.debug("404Works %s : %s", c["slug"], e)
+        # La catégorie Développement mélange web, logiciel embarqué et DevOps en régie : on garde le web et les apps
+        probe = f"{title}\n{c['roles']}\n{' '.join(c['tags'])}\n{clean_html(desc, limit=500)}"
+        if not (WEB_DEV_ROLE_RE.search(probe) or WEB_STRICT_RE.search(probe)):
+            continue
+        body = (
+            f"Lieu : {c['where'] or 'Non précisé'}\n"
+            f"Budget : {c['budget'] or 'Non précisé'}\n"
+            f"Profils recherchés : {c['roles'] or 'Non précisés'}\n"
+            + (f"Compétences : {', '.join(c['tags'])}\n" if c["tags"] else "")
+            + f"Propositions déjà reçues : {c['proposals']}\n\n{desc}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=c["slug"],
+                url=f"{FOURWORKS_BASE}/fr/project/{c['slug']}",
+                title=title,
+                body=body,
+                published_at=c["when"],
+                tags=["404Works", c["budget"], c["where"]] + c["tags"][:3],
+                meta={"budget": c["budget"], "proposals": c["proposals"]},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
 SIMAP_WEB_TITLE_RE = re.compile(
     r"(web|site internet|internet|wordpress|drupal|typo3|joomla|\bcms\b|portail|portal|"
     r"plateforme (?:web|numérique|digitale|en ligne)|online|e-?shop|onlineshop|e-?commerce|application|"
@@ -1123,7 +1303,11 @@ def _parse_atom_rss_entries(raw: bytes) -> list[dict[str, Any]]:
             if au is not None:
                 author = (au.findtext(f"{ns_atom}name") or "").strip()
             dt = e.findtext(f"{ns_atom}published") or e.findtext(f"{ns_atom}updated") or ""
+            # startupticker.ch écrit « 2026-12-14CET11:18:00+01:00 » : le fuseau à la place du « T »
+            dt = re.sub(r"^(\d{4}-\d{2}-\d{2})[A-Z]{2,5}(?=\d{2}:)", r"\1T", dt.strip())
             cats = [c.attrib.get("term", "") for c in e.findall(f"{ns_atom}category") if c.attrib.get("term")]
+            # Certains flux rangent leurs rubriques dans un élément <tags> maison (« Investment », « Award »…)
+            cats += [t.strip() for t in re.split(r"[,;|]", e.findtext(f"{ns_atom}tags") or "") if t.strip()]
             entries.append({"id": eid, "title": title, "url": link, "body": body, "author": author, "date": dt, "tags": cats})
         return entries
 
@@ -1154,6 +1338,8 @@ def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
     url = urls[0]
     limit = int(src.get("limit", 25))
     kw_filter = src.get("keyword_filter")
+    # Rubrique exigée (ex. « investment ») : plus fiable qu'un mot-clé quand le flux mêle plusieurs langues
+    tag_rx = re.compile(src["tag_filter"], re.I) if src.get("tag_filter") else None
     # Plusieurs flux possibles (ex. compétences Freelancer) : la limite s'applique à chaque flux
     entries, seen, last_err = [], set(), None
     for u in urls:
@@ -1174,12 +1360,14 @@ def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
     for e in entries:
         title = e.get("title") or ""
         body = e.get("body") or ""
+        if tag_rx and not any(tag_rx.search(t) for t in (e.get("tags") or [])):
+            continue
         if kw_filter == "funding" and not FUNDING_RE.search(f"{title}\n{clean_html(body, limit=600)}"):
             continue
         if kw_filter == "web" and not WEB_JOB_RE.search(f"{title}\n{clean_html(body, limit=600)}"):
             continue
         if kw_filter == "wp_rescue" and (
-            title.startswith("Reply To:") or not WP_RESCUE_RE.search(f"{title}\n{clean_html(body, limit=800)}")
+            WP_REPLY_TITLE_RE.match(title) or not WP_RESCUE_RE.search(f"{title}\n{clean_html(body, limit=800)}")
         ):
             continue
         if kw_filter == "dev_title" and not DEV_TITLE_RE.search(title):
@@ -1358,6 +1546,8 @@ FETCHERS = {
     "arbeitnow": fetch_arbeitnow,
     "tabnews": fetch_tabnews,
     "boamp": fetch_boamp,
+    "approch": fetch_approch,
+    "404works": fetch_404works,
     "simap": fetch_simap,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,

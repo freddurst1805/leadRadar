@@ -53,6 +53,15 @@ PLATFORM_LABELS = {
     "algora.io": ("Algora", "en", "international"),
     "opire.dev": ("Opire", "en", "international"),
     "geekhunter.com.br": ("GeekHunter", "pt", "lusophone"),
+    # alertes e-mail gratuites des plateformes de marchés publics (petits marchés absents du BOAMP)
+    "e-marchespublics.com": ("e-marchespublics", "fr", "francophone"),
+    "marches-securises.fr": ("Marchés Sécurisés", "fr", "francophone"),
+    "achatpublic.com": ("achatpublic", "fr", "francophone"),
+    "marches-publics.gouv.fr": ("PLACE", "fr", "francophone"),
+    "marches-publics.info": ("AWS Marchés publics", "fr", "francophone"),
+    "boamp.fr": ("BOAMP", "fr", "francophone"),
+    "simap.ch": ("simap.ch", "fr", "suisse"),
+    "404works.com": ("404Works", "fr", "francophone"),
 }
 
 
