@@ -41,6 +41,7 @@ from .desktop import (
 )
 from .heuristics import score_lead_heuristic
 from .imap_ingestor import test_imap_connection
+from .prospection import ProspectionService
 
 log = logging.getLogger("leadradar.server")
 
@@ -93,6 +94,8 @@ class AppState:
         self.listen_port = listen_port
         self.db = db or LeadDB()
         self.analyzer = LeadAnalyzer(self.db, self.get_config)
+        # Outil Prospection : autonome (sa base, ses routes), il ne partage que la config de l'agent local.
+        self.prospection = ProspectionService(self.get_config)
         self.presence = Presence()
         self.collect_lock = threading.Lock()
         self.nightly_lock = threading.Lock()
@@ -445,6 +448,10 @@ def make_handler(state: AppState):
                 if path.startswith("/api/"):
                     state.presence.touch()
 
+                if path.startswith("/api/prospection/"):
+                    code, payload = state.prospection.handle("GET", path, qs, {})
+                    return self._send_json(payload, code)
+
                 if path == "/api/status":
                     cfg = state.get_config()
                     threshold = int(cfg.get("ai", {}).get("threshold", 7))
@@ -573,6 +580,10 @@ def make_handler(state: AppState):
 
                 state.presence.touch()
                 body = self._read_json()
+
+                if path.startswith("/api/prospection/"):
+                    code, payload = state.prospection.handle("POST", path, {}, body)
+                    return self._send_json(payload, code)
 
                 if path == "/api/collect":
                     source_ids = body.get("source_ids")
@@ -872,6 +883,10 @@ def make_handler(state: AppState):
         def do_DELETE(self) -> None:
             path = urllib.parse.urlparse(self.path).path
             try:
+                if path.startswith("/api/prospection/"):
+                    code, payload = state.prospection.handle("DELETE", path, {}, {})
+                    return self._send_json(payload, code)
+
                 m_lead = re.fullmatch(r"/api/leads/([a-f0-9]+)", path)
                 if m_lead:
                     ok = state.db.delete_lead(m_lead.group(1))

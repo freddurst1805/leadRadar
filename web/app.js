@@ -34,6 +34,7 @@
     directory: "Annuaire & Canaux",
     sources: "Sources automatiques & IMAP",
     settings: "Profil, Offres & IA",
+    prospection: "Prospection — diagnostic de sites",
   };
 
   const state = {
@@ -141,7 +142,10 @@
     $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
     $("#page-title").textContent = VIEW_TITLES[view] || "LeadRadar";
-    $("#kpi-strip").classList.toggle("hidden", view === "settings");
+    $("#kpi-strip").classList.toggle("hidden", view === "settings" || view === "prospection");
+    // Les outils hébergés (prospection.js) ont leur propre page : on les prévient, sans rien savoir d'eux.
+    document.body.classList.toggle("tool-prospection", view === "prospection");
+    document.dispatchEvent(new CustomEvent("leadradar:view", { detail: { view } }));
 
     if (view === "feed") loadLeads();
     if (view === "crm") loadKanban();
@@ -1432,6 +1436,7 @@
         return;
       }
       if (inInput) return;
+      if (state.view === "prospection") return; // R, A, N et / appartiennent au radar d'annonces
       if (e.key === "/" ) {
         e.preventDefault();
         switchView("feed");

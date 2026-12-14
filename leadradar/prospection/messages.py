@@ -1,0 +1,283 @@
+"""Message de prise de contact : rédigé par l'agent local quand il tourne, sinon par un modèle fixe.
+
+Règle commune aux deux : ne citer que les défauts réellement constatés par le diagnostic.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+log = logging.getLogger("leadradar.prospection.messages")
+
+LANGS = ("fr", "pt", "es", "en")
+LANG_NAMES = {"fr": "français", "pt": "portugais du Brésil, naturel", "es": "espagnol", "en": "anglais"}
+
+# Défauts trop mineurs pour ouvrir un message à eux seuls.
+WEAK_CODES = {"no_title", "no_description", "mixed_content", "stale_copyright", "no_https_redirect"}
+# Plateformes de réservation : l'argument de la commission économisée s'applique.
+BOOKING_PLATFORMS = {"Booking", "Airbnb", "Expedia", "Hotels.com", "Tripadvisor", "Decolar", "TheFork", "iFood", "Uber Eats", "Deliveroo", "Rappi"}
+
+# Une phrase par défaut et par langue, à placer après « j'ai remarqué que ».
+PHRASES: dict[str, dict[str, str]] = {
+    "cert_expired": {
+        "fr": "son certificat de sécurité a expiré{since} : les navigateurs affichent un avertissement « site non sécurisé » à vos visiteurs avant même qu'ils voient la page",
+        "pt": "o certificado de segurança expirou{since}: os navegadores mostram um aviso de « site não seguro » aos visitantes antes mesmo de abrirem a página",
+        "es": "su certificado de seguridad ha caducado{since}: los navegadores muestran un aviso de « sitio no seguro » a sus visitantes antes de que vean la página",
+        "en": "its security certificate expired{since}: browsers show a \"not secure\" warning to your visitors before they even see the page",
+    },
+    "cert_mismatch": {
+        "fr": "son certificat de sécurité ne correspond pas à l'adresse du site : les navigateurs affichent un avertissement à vos visiteurs avant même qu'ils voient la page",
+        "pt": "o certificado de segurança não corresponde ao endereço do site: os navegadores mostram um aviso aos visitantes antes mesmo de abrirem a página",
+        "es": "su certificado de seguridad no corresponde a la dirección del sitio: los navegadores muestran un aviso a sus visitantes antes de que vean la página",
+        "en": "its security certificate does not match the site's address: browsers show a warning to your visitors before they even see the page",
+    },
+    "cert_untrusted": {
+        "fr": "son certificat de sécurité n'est pas reconnu par les navigateurs, qui affichent un avertissement à vos visiteurs avant même qu'ils voient la page",
+        "pt": "o certificado de segurança não é reconhecido pelos navegadores, que mostram um aviso aos visitantes antes mesmo de abrirem a página",
+        "es": "su certificado de seguridad no es reconocido por los navegadores, que muestran un aviso a sus visitantes antes de que vean la página",
+        "en": "its security certificate is not recognised by browsers, which show a warning to your visitors before they even see the page",
+    },
+    "cert_expiring": {
+        "fr": "son certificat de sécurité expire dans {days} jour(s) : sans renouvellement, les navigateurs afficheront un avertissement à vos visiteurs",
+        "pt": "o certificado de segurança expira em {days} dia(s): sem renovação, os navegadores vão mostrar um aviso aos visitantes",
+        "es": "su certificado de seguridad caduca en {days} día(s): si no se renueva, los navegadores mostrarán un aviso a sus visitantes",
+        "en": "its security certificate expires in {days} day(s): if it is not renewed, browsers will show a warning to your visitors",
+    },
+    "no_https": {
+        "fr": "il n'a pas de connexion sécurisée : les navigateurs affichent « Non sécurisé » à côté de votre adresse",
+        "pt": "ele não tem conexão segura: os navegadores mostram « Não seguro » ao lado do endereço",
+        "es": "no tiene conexión segura: los navegadores muestran « No seguro » junto a su dirección",
+        "en": "it has no secure connection: browsers show \"Not secure\" next to your address",
+    },
+    "no_https_redirect": {
+        "fr": "l'ancienne version non sécurisée reste accessible, sans renvoi automatique vers la version sécurisée",
+        "pt": "a versão antiga sem segurança continua acessível, sem redirecionamento automático para a versão segura",
+        "es": "la versión antigua sin seguridad sigue accesible, sin redirección automática a la versión segura",
+        "en": "the old non-secure version is still reachable, with no automatic redirect to the secure one",
+    },
+    "not_mobile": {
+        "fr": "il n'est pas adapté aux téléphones : il faut zoomer pour lire, alors que beaucoup de visiteurs arrivent aujourd'hui depuis leur mobile",
+        "pt": "ele não está adaptado para celular: é preciso dar zoom para ler, e hoje muitos visitantes chegam pelo celular",
+        "es": "no está adaptado a los móviles: hay que hacer zoom para leer, y hoy muchos visitantes llegan desde el teléfono",
+        "en": "it is not adapted to phones: visitors have to zoom to read, while many of them now come from a mobile",
+    },
+    "php_errors": {
+        "fr": "des messages d'erreur techniques s'affichent au milieu de la page",
+        "pt": "mensagens de erro técnicas aparecem no meio da página",
+        "es": "aparecen mensajes de error técnicos en medio de la página",
+        "en": "technical error messages are displayed in the middle of the page",
+    },
+    "db_error": {
+        "fr": "il affiche une erreur de base de données à la place de la page d'accueil",
+        "pt": "ele mostra um erro de banco de dados no lugar da página inicial",
+        "es": "muestra un error de base de datos en lugar de la página de inicio",
+        "en": "it shows a database error instead of the home page",
+    },
+    "placeholder": {
+        "fr": "la page d'accueil est vide ou affiche une page par défaut",
+        "pt": "a página inicial está vazia ou mostra uma página padrão",
+        "es": "la página de inicio está vacía o muestra una página por defecto",
+        "en": "the home page is empty or shows a default page",
+    },
+    "unreachable": {
+        "fr": "il ne répond plus : la page ne s'ouvre pas",
+        "pt": "ele não responde mais: a página não abre",
+        "es": "ya no responde: la página no se abre",
+        "en": "it no longer responds: the page does not open",
+    },
+    "http_error": {
+        "fr": "la page d'accueil renvoie une erreur ({status})",
+        "pt": "a página inicial retorna um erro ({status})",
+        "es": "la página de inicio devuelve un error ({status})",
+        "en": "the home page returns an error ({status})",
+    },
+    "cms_outdated": {
+        "fr": "il tourne avec une version ancienne de {cms} ({version}{latest}) : les mises à jour ne sont plus faites, ce qui l'expose aux failles déjà connues",
+        "pt": "ele usa uma versão antiga do {cms} ({version}{latest}): as atualizações não estão sendo feitas, o que o deixa exposto a falhas já conhecidas",
+        "es": "funciona con una versión antigua de {cms} ({version}{latest}): las actualizaciones no se están haciendo, lo que lo deja expuesto a fallos ya conocidos",
+        "en": "it runs an old version of {cms} ({version}{latest}): updates are no longer being applied, which leaves it exposed to known flaws",
+    },
+    "php_outdated": {
+        "fr": "le serveur utilise une version de PHP ({version}) qui ne reçoit plus de correctifs de sécurité",
+        "pt": "o servidor usa uma versão do PHP ({version}) que não recebe mais correções de segurança",
+        "es": "el servidor usa una versión de PHP ({version}) que ya no recibe correcciones de seguridad",
+        "en": "the server uses a PHP version ({version}) that no longer receives security fixes",
+    },
+    "slow": {
+        "fr": "la page met environ {seconds} secondes avant de commencer à s'afficher",
+        "pt": "a página leva cerca de {seconds} segundos para começar a aparecer",
+        "es": "la página tarda unos {seconds} segundos en empezar a mostrarse",
+        "en": "the page takes about {seconds} seconds before it starts to display",
+    },
+    "mixed_content": {
+        "fr": "certaines images ne sont pas chargées de façon sécurisée, ce qui peut faire disparaître le cadenas du navigateur",
+        "pt": "algumas imagens não são carregadas de forma segura, o que pode fazer o cadeado do navegador desaparecer",
+        "es": "algunas imágenes no se cargan de forma segura, lo que puede hacer desaparecer el candado del navegador",
+        "en": "some images are not loaded securely, which can make the browser padlock disappear",
+    },
+    "stale_copyright": {
+        "fr": "le bas de page affiche encore {year}, ce qui donne l'impression d'un site à l'abandon",
+        "pt": "o rodapé ainda mostra {year}, o que dá a impressão de um site abandonado",
+        "es": "el pie de página sigue mostrando {year}, lo que da la impresión de un sitio abandonado",
+        "en": "the footer still shows {year}, which makes the site look abandoned",
+    },
+    "no_description": {
+        "fr": "il lui manque la description qui s'affiche dans les résultats Google",
+        "pt": "falta a descrição que aparece nos resultados do Google",
+        "es": "le falta la descripción que aparece en los resultados de Google",
+        "en": "it is missing the description shown in Google results",
+    },
+    "no_title": {
+        "fr": "la page n'a pas de titre, ni dans l'onglet du navigateur ni dans Google",
+        "pt": "a página não tem título, nem na aba do navegador nem no Google",
+        "es": "la página no tiene título, ni en la pestaña del navegador ni en Google",
+        "en": "the page has no title, neither in the browser tab nor in Google",
+    },
+}
+
+SINCE = {"fr": " depuis {n} jour(s)", "pt": " há {n} dia(s)", "es": " hace {n} día(s)", "en": " {n} day(s) ago"}
+LATEST = {"fr": ", la version actuelle est la {v}", "pt": ", a versão atual é a {v}", "es": ", la versión actual es la {v}", "en": ", the current version is {v}"}
+
+TEMPLATES: dict[str, dict[str, str]] = {
+    "defects": {
+        "fr": "Bonjour,\n\nEn visitant le site de {name}, j'ai remarqué que {first}.{second}\n\nJe suis développeur web indépendant. Je peux corriger cela rapidement, et je propose aussi un forfait de maintenance (mises à jour, sauvegardes, sécurité) pour éviter que ce genre de problème revienne.\n\nVoulez-vous que je vous envoie le détail ?",
+        "pt": "Olá,\n\nVisitando o site de {name}, notei que {first}.{second}\n\nSou desenvolvedor web independente. Posso corrigir isso rapidamente, e também ofereço um plano de manutenção (atualizações, backups, segurança) para evitar que esse tipo de problema volte.\n\nPosso enviar os detalhes?",
+        "es": "Hola,\n\nAl visitar el sitio de {name}, noté que {first}.{second}\n\nSoy desarrollador web independiente. Puedo corregirlo rápidamente, y también ofrezco un plan de mantenimiento (actualizaciones, copias de seguridad, seguridad) para evitar que este tipo de problema vuelva.\n\n¿Quiere que le envíe los detalles?",
+        "en": "Hello,\n\nWhile visiting the {name} website, I noticed that {first}.{second}\n\nI am an independent web developer. I can fix this quickly, and I also offer a maintenance plan (updates, backups, security) so this kind of problem does not come back.\n\nWould you like me to send you the details?",
+    },
+    "second": {
+        "fr": " J'ai aussi vu que {second}.",
+        "pt": " Também vi que {second}.",
+        "es": " También vi que {second}.",
+        "en": " I also saw that {second}.",
+    },
+    "social_only": {
+        "fr": "Bonjour,\n\nEn cherchant {name} sur internet, j'ai vu que vous n'avez pas de site à vous, seulement une page {platform}.\n\nJe suis développeur web indépendant. Je crée des sites pour les commerces sans frais de départ, avec un abonnement mensuel tout compris (création, hébergement, mises à jour). Vos clients vous trouvent sur Google et vous ne dépendez plus d'une plateforme{commission}.\n\nVoulez-vous que je vous montre un exemple ?",
+        "pt": "Olá,\n\nProcurando {name} na internet, vi que vocês não têm um site próprio, apenas uma página no {platform}.\n\nSou desenvolvedor web independente. Crio sites para comércios sem custo inicial, com uma mensalidade que inclui tudo (criação, hospedagem, atualizações). Seus clientes encontram vocês no Google e vocês deixam de depender de uma plataforma{commission}.\n\nPosso mostrar um exemplo?",
+        "es": "Hola,\n\nBuscando {name} en internet, vi que no tienen un sitio propio, solo una página en {platform}.\n\nSoy desarrollador web independiente. Creo sitios para comercios sin costo inicial, con una mensualidad que lo incluye todo (creación, alojamiento, actualizaciones). Sus clientes los encuentran en Google y dejan de depender de una plataforma{commission}.\n\n¿Quiere que le muestre un ejemplo?",
+        "en": "Hello,\n\nWhile looking for {name} online, I saw that you do not have a website of your own, only a {platform} page.\n\nI am an independent web developer. I build websites for local businesses with no upfront cost, for an all-inclusive monthly fee (design, hosting, updates). Your customers find you on Google and you no longer depend on a platform{commission}.\n\nWould you like to see an example?",
+    },
+    "no_site": {
+        "fr": "Bonjour,\n\nEn cherchant {name} sur internet, je n'ai pas trouvé de site à votre nom.\n\nJe suis développeur web indépendant. Je crée des sites pour les commerces sans frais de départ, avec un abonnement mensuel tout compris (création, hébergement, mises à jour), pour que vos clients vous trouvent sur Google.\n\nVoulez-vous que je vous montre un exemple ?",
+        "pt": "Olá,\n\nProcurando {name} na internet, não encontrei um site de vocês.\n\nSou desenvolvedor web independente. Crio sites para comércios sem custo inicial, com uma mensalidade que inclui tudo (criação, hospedagem, atualizações), para que seus clientes encontrem vocês no Google.\n\nPosso mostrar um exemplo?",
+        "es": "Hola,\n\nBuscando {name} en internet, no encontré un sitio a su nombre.\n\nSoy desarrollador web independiente. Creo sitios para comercios sin costo inicial, con una mensualidad que lo incluye todo (creación, alojamiento, actualizaciones), para que sus clientes los encuentren en Google.\n\n¿Quiere que le muestre un ejemplo?",
+        "en": "Hello,\n\nWhile looking for {name} online, I could not find a website in your name.\n\nI am an independent web developer. I build websites for local businesses with no upfront cost, for an all-inclusive monthly fee (design, hosting, updates), so your customers can find you on Google.\n\nWould you like to see an example?",
+    },
+}
+
+COMMISSION = {
+    "fr": ", ni de sa commission sur chaque réservation",
+    "pt": ", nem da comissão dela em cada reserva",
+    "es": ", ni de su comisión en cada reserva",
+    "en": ", or on its commission on every booking",
+}
+
+
+def defect_phrase(defect: dict[str, Any], lang: str) -> str:
+    """Phrase décrivant un défaut dans la langue demandée (vide si le défaut n'a pas de formulation)."""
+    table = PHRASES.get(defect.get("code") or "")
+    if not table:
+        return ""
+    p = dict(defect.get("params") or {})
+    since = SINCE[lang].format(n=p["days"]) if defect["code"] == "cert_expired" and p.get("days") else ""
+    latest = LATEST[lang].format(v=p["latest"]) if p.get("latest") else ""
+    seconds = p.get("seconds", "")
+    if isinstance(seconds, float):
+        seconds = str(int(round(seconds))) if seconds >= 3 else str(seconds).replace(".", "," if lang != "en" else ".")
+    values = {
+        "since": since, "latest": latest, "days": p.get("days", ""), "status": p.get("status", ""),
+        "cms": p.get("cms", ""), "version": p.get("version", ""), "seconds": seconds, "year": p.get("year", ""),
+    }
+    text = table.get(lang, table["fr"]).format(**values)
+    # Accord du pluriel : « 1 jour », « 267 jours » (les modèles écrivent « jour(s) »).
+    return text.replace("(s)", "" if p.get("days") == 1 else "s")
+
+
+def pick_defects(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Les un ou deux défauts qui méritent d'être cités : les plus graves, les plus visibles d'abord."""
+    usable = [d for d in defects if d.get("code") in PHRASES]
+    strong = [d for d in usable if d["code"] not in WEAK_CODES]
+    ordered = sorted(strong, key=lambda d: -int(d.get("severity", 1))) or sorted(usable, key=lambda d: -int(d.get("severity", 1)))
+    return ordered[:2]
+
+
+def template_message(prospect: dict[str, Any], lang: str, signature: str = "") -> str:
+    """Message à partir du modèle fixe. Vide quand il n'y a rien de sérieux à signaler."""
+    lang = lang if lang in LANGS else "fr"
+    name = prospect.get("name") or prospect.get("host_key") or ""
+    kind = prospect.get("kind") or "site"
+    audit = prospect.get("audit") or {}
+    defects = prospect.get("defects") or []
+
+    if kind == "presence_only":
+        platform = audit.get("platform") or "internet"
+        commission = COMMISSION[lang] if platform in BOOKING_PLATFORMS else ""
+        body = TEMPLATES["social_only"][lang].format(name=name, platform=platform, commission=commission)
+    elif kind == "no_site":
+        body = TEMPLATES["no_site"][lang].format(name=name)
+    else:
+        chosen = pick_defects(defects)
+        if not chosen:
+            return ""
+        first = defect_phrase(chosen[0], lang)
+        second = TEMPLATES["second"][lang].format(second=defect_phrase(chosen[1], lang)) if len(chosen) > 1 else ""
+        body = TEMPLATES["defects"][lang].format(name=name, first=first, second=second)
+        if lang == "fr":
+            body = body.replace(" que il ", " qu'il ")  # élision devant « il tourne », « il n'a pas »…
+    sig = (signature or "").strip()
+    return body + ("\n\n" + sig if sig else "")
+
+
+def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str = "", profile: str = "") -> str:
+    """Message rédigé par l'agent local (client compatible OpenAI de LeadRadar). Lève en cas d'échec."""
+    lang = lang if lang in LANGS else "fr"
+    kind = prospect.get("kind") or "site"
+    audit = prospect.get("audit") or {}
+    defects = prospect.get("defects") or []
+    chosen = pick_defects(defects)
+
+    if kind == "presence_only":
+        situation = f"Le commerce n'a pas de site à lui, seulement une page {audit.get('platform') or 'sur une plateforme'}."
+        offer = "Création d'un site sans frais de départ, sur abonnement mensuel tout compris (création, hébergement, mises à jour)."
+        if (audit.get("platform") or "") in BOOKING_PLATFORMS:
+            offer += " Argument possible : ne plus verser de commission à la plateforme sur les réservations directes."
+    elif kind == "no_site":
+        situation = "Aucun site trouvé au nom du commerce."
+        offer = "Création d'un site sans frais de départ, sur abonnement mensuel tout compris."
+    else:
+        if not chosen:
+            raise ValueError("Aucun défaut sérieux à signaler")
+        lines = [f"- {d.get('label') or d.get('code')} : {d.get('detail') or ''}".strip() for d in chosen]
+        situation = "Défauts constatés sur le site (ne cite que ceux-ci, sans en inventer) :\n" + "\n".join(lines)
+        offer = "Correction rapide du défaut, puis forfait de maintenance mensuel (mises à jour, sauvegardes, sécurité)."
+
+    system = (
+        "Tu rédiges un premier message de prise de contact pour un développeur web indépendant qui écrit à un petit "
+        "commerce qui n'a rien demandé. Le message doit être humain, court et honnête.\n"
+        "Règles strictes :\n"
+        "- 60 à 110 mots, sans titre, sans liste à puces, sans émoji.\n"
+        "- Commence par une salutation simple, puis le constat précis, en mots de tous les jours (pas de jargon technique).\n"
+        "- Ne cite QUE les faits fournis. N'invente ni chiffre, ni statistique, ni client, ni prix, ni délai.\n"
+        "- Aucune pression, aucune urgence artificielle, aucune formule creuse.\n"
+        "- Termine par UNE seule question simple.\n"
+        "- N'ajoute pas de signature : elle sera ajoutée après.\n"
+        "Retourne uniquement le texte du message."
+    )
+    user = (
+        f"Langue du message : {LANG_NAMES[lang]}\n"
+        f"Commerce : {prospect.get('name')}\n"
+        f"Activité : {prospect.get('trade') or 'non précisée'}\n"
+        f"Lieu : {prospect.get('place') or 'non précisé'}\n"
+        f"Titre de leur page : {audit.get('title') or 'inconnu'}\n"
+        f"Leur description : {(audit.get('description') or 'inconnue')[:240]}\n\n"
+        f"{situation}\n\n"
+        f"Ce que je propose : {offer}\n"
+        f"Qui je suis (pour le ton, ne pas recopier) : {(profile or 'développeur web indépendant')[:300]}"
+    )
+    text = client.chat(system, user, max_tokens=500, timeout=120) or ""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip().strip('"').strip()
+    if len(text) < 40:
+        raise ValueError("Message vide retourné par l'agent local")
+    sig = (signature or "").strip()
+    return text + ("\n\n" + sig if sig else "")

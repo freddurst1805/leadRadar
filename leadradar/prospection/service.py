@@ -1,0 +1,299 @@
+"""Service Prospection : enchaîne recherche, diagnostic et rédaction, et expose ses routes HTTP.
+
+Le serveur de LeadRadar ne connaît de cet outil qu'une méthode : `handle(method, path, query, body)`.
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import logging
+import os
+import re
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+from . import audit as audit_mod
+from . import finder, messages
+from .store import STATUSES, ProspectStore
+
+log = logging.getLogger("leadradar.prospection")
+
+STATUS_LABELS = {
+    "new": "À trier",
+    "shortlist": "À contacter",
+    "contacted": "Contacté",
+    "replied": "A répondu",
+    "client": "Client",
+    "dropped": "Écarté",
+}
+KIND_LABELS = {
+    "pending": "En attente de diagnostic",
+    "site": "Site diagnostiqué",
+    "presence_only": "Seulement une page de plateforme",
+    "no_site": "Pas de site connu",
+    "dead": "Site injoignable",
+    "blocked": "À vérifier à la main",
+}
+MAX_PER_RUN = 150
+WORKERS = 5
+
+
+def _default_db_path() -> Path:
+    override = os.environ.get("LEADRADAR_PROSPECTION_DB")
+    if override:
+        return Path(override)
+    from ..config import DATA_DIR
+
+    return DATA_DIR / "prospection.db"
+
+
+class ProspectionService:
+    def __init__(self, get_cfg: Callable[[], dict[str, Any]] | None = None, db_path: Path | None = None):
+        self.store = ProspectStore(db_path or _default_db_path())
+        self.get_cfg = get_cfg or (lambda: {})
+        self._job_lock = threading.Lock()
+        self._cancel = threading.Event()
+        self.job: dict[str, Any] = {"running": False, "phase": "", "label": "", "done": 0, "total": 0, "current": "", "error": "", "summary": ""}
+
+    # ------------------------------------------------------------------ Tâches de fond
+
+    def _start(self, label: str, work: Callable[[], str]) -> bool:
+        if not self._job_lock.acquire(blocking=False):
+            return False
+        self._cancel.clear()
+        self.job = {"running": True, "phase": "search", "label": label, "done": 0, "total": 0, "current": "", "error": "", "summary": ""}
+
+        def runner() -> None:
+            try:
+                self.job["summary"] = work()
+            except finder.FinderError as e:
+                self.job["error"] = str(e)
+            except Exception as e:  # une tâche de fond ne doit jamais faire tomber le serveur
+                log.exception("Tâche Prospection en échec : %s", e)
+                self.job["error"] = f"Erreur inattendue : {type(e).__name__}: {str(e)[:160]}"
+            finally:
+                self.job.update(running=False, phase="", current="")
+                self._job_lock.release()
+
+        threading.Thread(target=runner, name="prospection-job", daemon=True).start()
+        return True
+
+    def _audit_many(self, ids: list[str]) -> tuple[int, int]:
+        """Diagnostique les prospects donnés. Retourne (diagnostiqués, avec défaut sérieux)."""
+        todo = []
+        for pid in ids:
+            p = self.store.get(pid)
+            if not p:
+                continue
+            if not p["website"]:
+                self.store.set_no_site_score(pid)
+                continue
+            todo.append(p)
+        self.job.update(phase="audit", done=0, total=len(todo))
+        serious = 0
+        done = 0
+
+        def one(p: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+            if self._cancel.is_set():
+                return p, None
+            return p, audit_mod.audit_site(p["website"])
+
+        with cf.ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            for p, result in pool.map(one, todo):
+                done += 1
+                self.job.update(done=done, current=p["name"])
+                if result is None:
+                    continue
+                self.store.save_audit(p["id"], result)
+                if int(result.get("opportunity") or 0) >= 4:
+                    serious += 1
+        return len(todo), serious
+
+    def start_search(self, trade_id: str, place_text: str, include_no_site: bool = False) -> bool:
+        trade = finder.TRADE_BY_ID.get(trade_id)
+        if not trade:
+            raise ValueError("Choisis un métier dans la liste.")
+        if len((place_text or "").strip()) < 2:
+            raise ValueError("Indique une ville.")
+
+        def work() -> str:
+            self.job["current"] = "Localisation de la ville…"
+            place = finder.geocode(place_text)
+            self.job["current"] = f"Recherche dans OpenStreetMap : {place['display_name']}"
+            found = finder.find_businesses(trade_id, place)
+            with_site = [b for b in found if b["website"]]
+            without = [b for b in found if not b["website"]]
+            kept = (with_site + (without if include_no_site else []))[:MAX_PER_RUN]
+            campaign = f"{trade['label']} · {place['name']}"
+            ids, new_count = self.store.add_candidates(
+                kept, trade=trade["label"], place=place["name"], campaign=campaign, lang=place["lang"], origin="osm"
+            )
+            if not kept:
+                extra = f" ({len(without)} fiche(s) sans site connu : coche la case pour les inclure)" if without else ""
+                return f"Aucun commerce avec un site trouvé pour « {trade['label']} » à {place['display_name']}{extra}."
+            audited, serious = self._audit_many(ids)
+            cut = f" (limité à {MAX_PER_RUN} par recherche)" if len(with_site) + (len(without) if include_no_site else 0) > MAX_PER_RUN else ""
+            stopped = " Arrêté avant la fin." if self._cancel.is_set() else ""
+            return (
+                f"{place['display_name']} : {len(kept)} commerce(s){cut}, dont {new_count} nouveau(x). "
+                f"{audited} site(s) diagnostiqué(s), {serious} avec un défaut sérieux.{stopped}"
+            )
+
+        return self._start(f"{trade['label']} · {place_text.strip()}", work)
+
+    def start_urls(self, text: str, lang: str = "fr", label: str = "") -> bool:
+        items = finder.parse_pasted(text)
+        if not items:
+            raise ValueError("Aucune adresse de site reconnue. Colle une adresse par ligne.")
+        lang = lang if lang in messages.LANGS else "fr"
+        campaign = (label or "").strip()[:80] or "Liste collée"
+
+        def work() -> str:
+            ids, new_count = self.store.add_candidates(
+                items[:MAX_PER_RUN], trade="", place="", campaign=campaign, lang=lang, origin="manual"
+            )
+            audited, serious = self._audit_many(ids)
+            stopped = " Arrêté avant la fin." if self._cancel.is_set() else ""
+            return f"{len(items[:MAX_PER_RUN])} adresse(s), dont {new_count} nouvelle(s). {audited} site(s) diagnostiqué(s), {serious} avec un défaut sérieux.{stopped}"
+
+        return self._start(campaign, work)
+
+    def start_reaudit(self, ids: list[str]) -> bool:
+        ids = [i for i in ids if re.fullmatch(r"[a-f0-9]{16}", i or "")]
+        if not ids:
+            ids = self.store.pending_ids()
+        if not ids:
+            raise ValueError("Rien à diagnostiquer.")
+
+        def work() -> str:
+            audited, serious = self._audit_many(ids)
+            return f"{audited} site(s) diagnostiqué(s) à nouveau, {serious} avec un défaut sérieux."
+
+        return self._start("Nouveau diagnostic", work)
+
+    # ------------------------------------------------------------------ Messages
+
+    def _ai_client(self) -> Any | None:
+        """Client de l'agent local s'il tourne déjà (on ne le démarre pas pour un seul message)."""
+        ai = (self.get_cfg() or {}).get("ai") or {}
+        if not ai.get("enabled", True) or not ai.get("url"):
+            return None
+        from ..ai_engine import OpenAICompatClient
+
+        client = OpenAICompatClient(ai.get("url", ""), ai.get("api_key", ""), ai.get("model", "local"), temperature=0.5)
+        return client if client.available() else None
+
+    def ai_available(self) -> bool:
+        try:
+            return self._ai_client() is not None
+        except Exception:
+            return False
+
+    def build_message(self, pid: str, lang: str = "", engine: str = "auto") -> dict[str, Any]:
+        """Rédige (ou régénère) le message d'un prospect. `engine` : auto | ai | template."""
+        p = self.store.get(pid)
+        if not p:
+            raise KeyError(pid)
+        lang = lang if lang in messages.LANGS else (p.get("lang") or "fr")
+        settings = self.store.get_settings()
+        signature = settings["signature"]
+        text = ""
+        used = "template"
+        note = ""
+        want_ai = engine == "ai" or (engine == "auto" and settings["use_ai"] == "1")
+        if want_ai:
+            client = self._ai_client()
+            if client is None:
+                note = "Agent local éteint : message écrit à partir du modèle."
+            else:
+                try:
+                    text = messages.ai_message(client, p, lang, signature, profile=str((self.get_cfg() or {}).get("profile") or ""))
+                    used = "ai"
+                except Exception as e:
+                    log.warning("Rédaction par l'agent local impossible (%s) : repli sur le modèle", e)
+                    note = "L'agent local n'a pas pu rédiger : message écrit à partir du modèle."
+        if not text:
+            text = messages.template_message(p, lang, signature)
+            used = "template"
+            if not text:
+                note = "Aucun défaut sérieux trouvé : ce site n'est pas une bonne cible, il n'y a pas de message à envoyer."
+        self.store.update(pid, {"message": text, "lang": lang, "message_engine": used if text else ""})
+        return {"message": text, "engine": used if text else "", "lang": lang, "note": note}
+
+    # ------------------------------------------------------------------ Routes HTTP
+
+    def handle(self, method: str, path: str, query: dict[str, list[str]], body: dict[str, Any]) -> tuple[int, Any]:
+        """Répond à une requête `/api/prospection/...`. Retourne (code HTTP, contenu JSON)."""
+        sub = path[len("/api/prospection"):].strip("/")
+
+        def q(name: str, default: str = "") -> str:
+            return (query.get(name) or [default])[0]
+
+        try:
+            if method == "GET":
+                if sub == "meta":
+                    return 200, {
+                        "trades": [{"id": t["id"], "label": t["label"]} for t in finder.TRADES],
+                        "statuses": [{"id": s, "label": STATUS_LABELS[s]} for s in STATUSES],
+                        "kinds": KIND_LABELS,
+                        "langs": list(messages.LANGS),
+                        "settings": self.store.get_settings(),
+                        "ai_available": self.ai_available(),
+                    }
+                if sub == "status":
+                    return 200, {"job": self.job, "counts": self.store.counts()}
+                if sub == "prospects":
+                    rows = self.store.list(
+                        status=q("status"), campaign=q("campaign"), min_score=int(q("min", "0") or 0),
+                        search=q("q").strip(), kind=q("kind"),
+                    )
+                    return 200, {"prospects": rows, "total": len(rows)}
+                m = re.fullmatch(r"prospects/([a-f0-9]{16})", sub)
+                if m:
+                    p = self.store.get(m.group(1))
+                    if not p:
+                        return 404, {"error": "Prospect introuvable"}
+                    if not p["message"] and p["kind"] != "pending":
+                        # Premier affichage : le modèle fixe, instantané. L'agent local est appelé à la demande.
+                        built = self.build_message(p["id"], engine="template")
+                        p["message"], p["message_engine"] = built["message"], built["engine"]
+                        p["message_note"] = built["note"]
+                    return 200, {"prospect": p}
+
+            if method == "POST":
+                if sub == "search":
+                    started = self.start_search(str(body.get("trade") or ""), str(body.get("place") or ""), bool(body.get("include_no_site")))
+                    return (200, {"started": True}) if started else (409, {"error": "Une recherche est déjà en cours."})
+                if sub == "urls":
+                    started = self.start_urls(str(body.get("text") or ""), str(body.get("lang") or "fr"), str(body.get("label") or ""))
+                    return (200, {"started": True}) if started else (409, {"error": "Une recherche est déjà en cours."})
+                if sub == "audit":
+                    started = self.start_reaudit([str(i) for i in (body.get("ids") or [])])
+                    return (200, {"started": True}) if started else (409, {"error": "Une recherche est déjà en cours."})
+                if sub == "cancel":
+                    self._cancel.set()
+                    return 200, {"ok": True}
+                if sub == "settings":
+                    return 200, {"settings": self.store.set_settings(body)}
+                if sub == "campaigns/delete":
+                    removed = self.store.delete_campaign(str(body.get("campaign") or ""), only_untouched=not body.get("all"))
+                    return 200, {"removed": removed}
+                m = re.fullmatch(r"prospects/([a-f0-9]{16})/message", sub)
+                if m:
+                    return 200, self.build_message(m.group(1), str(body.get("lang") or ""), str(body.get("engine") or "auto"))
+                m = re.fullmatch(r"prospects/([a-f0-9]{16})", sub)
+                if m:
+                    p = self.store.update(m.group(1), body)
+                    return (200, {"prospect": p}) if p else (404, {"error": "Prospect introuvable"})
+
+            if method == "DELETE":
+                m = re.fullmatch(r"prospects/([a-f0-9]{16})", sub)
+                if m:
+                    ok = self.store.delete(m.group(1))
+                    return (200, {"deleted": True}) if ok else (404, {"error": "Prospect introuvable"})
+        except KeyError:
+            return 404, {"error": "Prospect introuvable"}
+        except ValueError as e:
+            return 400, {"error": str(e)}
+
+        return 404, {"error": "Endpoint introuvable"}

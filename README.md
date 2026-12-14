@@ -20,6 +20,17 @@ Python 3 (bibliothèque standard + SQLite, zéro dépendance externe) + applicat
 6. **Mini-CRM intégré (Vue Kanban)** : suivi par statut (`À répondre`, `Répondu`, `En discussion`, `Proposition`, `Gagné`), notes privées, date de relance, valeur estimée et statistiques de performance par source.
 7. **Export Briefing du jour** : génération Markdown & JSON (`exports/briefing-du-jour.md`).
 
+## Outil Prospection (diagnostic de sites)
+
+Deuxième outil hébergé dans la même fenêtre (menu **Prospection → Diagnostic de sites**), indépendant du radar d'annonces : sa propre base (`data/prospection.db`), ses propres routes (`/api/prospection/...`), sa propre page (`web/prospection.js`, `web/prospection.css`). Code dans `leadradar/prospection/`.
+
+1. **Trouver** : par métier et ville (fiches OpenStreetMap, via Nominatim + Overpass) ou en collant une liste d'adresses de sites.
+2. **Diagnostiquer** : une visite de la page d'accueil par site (`audit.py`) : certificat expiré ou invalide, absence de HTTPS, site non adapté aux téléphones, erreurs visibles, WordPress / Joomla / Drupal / PHP dépassés, lenteur, site injoignable, commerce qui n'a qu'une page Facebook ou Booking. Note d'opportunité de 0 à 10.
+3. **Contacter** : e-mail, téléphone, WhatsApp et pages contact relevés sur le site ; message prêt en FR / PT / ES / EN, écrit à partir d'un modèle ou par l'agent local (Ajean) s'il tourne. Rien n'est envoyé automatiquement.
+4. **Suivre** : statuts (À trier, À contacter, Contacté, A répondu, Client, Écarté), notes et date de relance. Les prospects ne sont jamais purgés.
+
+Couverture OpenStreetMap : bonne pour les restaurants, hôtels et commerces, faible pour les artisans (peu de fiches avec site). Dans ce cas, passer par « Coller des adresses ».
+
 ## Démarrage rapide
 
 ```powershell
