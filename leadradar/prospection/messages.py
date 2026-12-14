@@ -153,16 +153,35 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "en": " I also saw that {second}.",
     },
     "social_only": {
-        "fr": "Bonjour,\n\nEn cherchant {name} sur internet, j'ai vu que vous n'avez pas de site à vous, seulement une page {platform}.\n\nJe suis développeur web indépendant. Je crée des sites pour les commerces sans frais de départ, avec un abonnement mensuel tout compris (création, hébergement, mises à jour). Vos clients vous trouvent sur Google et vous ne dépendez plus d'une plateforme{commission}.\n\nVoulez-vous que je vous montre un exemple ?",
-        "pt": "Olá,\n\nProcurando {name} na internet, vi que vocês não têm um site próprio, apenas uma página no {platform}.\n\nSou desenvolvedor web independente. Crio sites para comércios sem custo inicial, com uma mensalidade que inclui tudo (criação, hospedagem, atualizações). Seus clientes encontram vocês no Google e vocês deixam de depender de uma plataforma{commission}.\n\nPosso mostrar um exemplo?",
-        "es": "Hola,\n\nBuscando {name} en internet, vi que no tienen un sitio propio, solo una página en {platform}.\n\nSoy desarrollador web independiente. Creo sitios para comercios sin costo inicial, con una mensualidad que lo incluye todo (creación, alojamiento, actualizaciones). Sus clientes los encuentran en Google y dejan de depender de una plataforma{commission}.\n\n¿Quiere que le muestre un ejemplo?",
-        "en": "Hello,\n\nWhile looking for {name} online, I saw that you do not have a website of your own, only a {platform} page.\n\nI am an independent web developer. I build websites for local businesses with no upfront cost, for an all-inclusive monthly fee (design, hosting, updates). Your customers find you on Google and you no longer depend on a platform{commission}.\n\nWould you like to see an example?",
+        "fr": "Bonjour,\n\nEn cherchant {name} sur internet, j'ai vu que vous n'avez pas de site à vous, seulement une page {platform}.\n\nJe suis développeur web indépendant. Je crée des sites simples pour les commerces à petit prix{price}, puis je m'occupe de tout pour une mensualité légère{monthly} : hébergement, mises à jour, sauvegardes et petites modifications. L'engagement est d'un an, et les travaux plus importants (nouvelle page, refonte) sont chiffrés à part, seulement si vous en avez besoin. Vos clients vous trouvent sur Google et vous ne dépendez plus d'une plateforme{commission}.\n\nVoulez-vous que je vous montre un exemple ?",
+        "pt": "Olá,\n\nProcurando {name} na internet, vi que vocês não têm um site próprio, apenas uma página no {platform}.\n\nSou desenvolvedor web independente. Crio sites simples para comércios por um valor baixo{price}, e depois cuido de tudo por uma mensalidade leve{monthly}: hospedagem, atualizações, backups e pequenas alterações. O contrato é de um ano, e trabalhos maiores (nova página, reformulação) são orçados à parte, só se vocês precisarem. Seus clientes encontram vocês no Google e vocês deixam de depender de uma plataforma{commission}.\n\nPosso mostrar um exemplo?",
+        "es": "Hola,\n\nBuscando {name} en internet, vi que no tienen un sitio propio, solo una página en {platform}.\n\nSoy desarrollador web independiente. Creo sitios sencillos para comercios por un precio bajo{price}, y después me encargo de todo por una mensualidad ligera{monthly}: alojamiento, actualizaciones, copias de seguridad y pequeños cambios. El contrato es de un año, y los trabajos más grandes (nueva página, rediseño) se presupuestan aparte, solo si los necesitan. Sus clientes los encuentran en Google y dejan de depender de una plataforma{commission}.\n\n¿Quiere que le muestre un ejemplo?",
+        "en": "Hello,\n\nWhile looking for {name} online, I saw that you do not have a website of your own, only a {platform} page.\n\nI am an independent web developer. I build simple websites for local businesses at a low price{price}, then look after everything for a small monthly fee{monthly}: hosting, updates, backups and small changes. The contract runs for one year, and larger jobs (a new page, a redesign) are quoted separately, only if you need them. Your customers find you on Google and you no longer depend on a platform{commission}.\n\nWould you like to see an example?",
     },
     "no_site": {
-        "fr": "Bonjour,\n\nEn cherchant {name} sur internet, je n'ai pas trouvé de site à votre nom.\n\nJe suis développeur web indépendant. Je crée des sites pour les commerces sans frais de départ, avec un abonnement mensuel tout compris (création, hébergement, mises à jour), pour que vos clients vous trouvent sur Google.\n\nVoulez-vous que je vous montre un exemple ?",
-        "pt": "Olá,\n\nProcurando {name} na internet, não encontrei um site de vocês.\n\nSou desenvolvedor web independente. Crio sites para comércios sem custo inicial, com uma mensalidade que inclui tudo (criação, hospedagem, atualizações), para que seus clientes encontrem vocês no Google.\n\nPosso mostrar um exemplo?",
-        "es": "Hola,\n\nBuscando {name} en internet, no encontré un sitio a su nombre.\n\nSoy desarrollador web independiente. Creo sitios para comercios sin costo inicial, con una mensualidad que lo incluye todo (creación, alojamiento, actualizaciones), para que sus clientes los encuentren en Google.\n\n¿Quiere que le muestre un ejemplo?",
-        "en": "Hello,\n\nWhile looking for {name} online, I could not find a website in your name.\n\nI am an independent web developer. I build websites for local businesses with no upfront cost, for an all-inclusive monthly fee (design, hosting, updates), so your customers can find you on Google.\n\nWould you like to see an example?",
+        "fr": "Bonjour,\n\nEn cherchant {name} sur internet, je n'ai pas trouvé de site à votre nom.\n\nJe suis développeur web indépendant. Je crée des sites simples pour les commerces à petit prix{price}, puis je m'occupe de tout pour une mensualité légère{monthly} : hébergement, mises à jour, sauvegardes et petites modifications. L'engagement est d'un an, et les travaux plus importants (nouvelle page, refonte) sont chiffrés à part, seulement si vous en avez besoin.\n\nVoulez-vous que je vous montre un exemple ?",
+        "pt": "Olá,\n\nProcurando {name} na internet, não encontrei um site de vocês.\n\nSou desenvolvedor web independente. Crio sites simples para comércios por um valor baixo{price}, e depois cuido de tudo por uma mensalidade leve{monthly}: hospedagem, atualizações, backups e pequenas alterações. O contrato é de um ano, e trabalhos maiores (nova página, reformulação) são orçados à parte, só se vocês precisarem.\n\nPosso mostrar um exemplo?",
+        "es": "Hola,\n\nBuscando {name} en internet, no encontré un sitio a su nombre.\n\nSoy desarrollador web independiente. Creo sitios sencillos para comercios por un precio bajo{price}, y después me encargo de todo por una mensualidad ligera{monthly}: alojamiento, actualizaciones, copias de seguridad y pequeños cambios. El contrato es de un año, y los trabajos más grandes (nueva página, rediseño) se presupuestan aparte, solo si los necesitan.\n\n¿Quiere que le muestre un ejemplo?",
+        "en": "Hello,\n\nWhile looking for {name} online, I could not find a website in your name.\n\nI am an independent web developer. I build simple websites for local businesses at a low price{price}, then look after everything for a small monthly fee{monthly}: hosting, updates, backups and small changes. The contract runs for one year, and larger jobs (a new page, a redesign) are quoted separately, only if you need them.\n\nWould you like to see an example?",
+    },
+}
+
+# Prix facultatifs (réglages de l'outil) : cités entre parenthèses quand ils sont renseignés.
+MONTHLY = {"fr": " ({v} par mois)", "pt": " ({v} por mês)", "es": " ({v} al mes)", "en": " ({v} a month)"}
+
+# Objet de l'e-mail : le nom du commerce d'abord, pour qu'il se reconnaisse dans sa boîte de réception.
+SUBJECTS: dict[str, dict[str, str]] = {
+    "defects": {
+        "fr": "{name} : un problème sur votre site",
+        "pt": "{name}: um problema no site de vocês",
+        "es": "{name}: un problema en su sitio web",
+        "en": "{name}: an issue on your website",
+    },
+    "new_site": {
+        "fr": "{name} : un site internet à vous",
+        "pt": "{name}: um site próprio para vocês",
+        "es": "{name}: un sitio web propio",
+        "en": "{name}: a website of your own",
     },
 }
 
@@ -202,9 +221,24 @@ def pick_defects(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ordered[:2]
 
 
-def template_message(prospect: dict[str, Any], lang: str, signature: str = "") -> str:
+def subject_line(prospect: dict[str, Any], lang: str) -> str:
+    """Objet proposé pour l'e-mail."""
+    lang = lang if lang in LANGS else "fr"
+    name = prospect.get("name") or prospect.get("host_key") or ""
+    key = "new_site" if (prospect.get("kind") or "site") in ("presence_only", "no_site") else "defects"
+    return SUBJECTS[key][lang].format(name=name)
+
+
+def _price_slots(prices: dict[str, str] | None, lang: str) -> dict[str, str]:
+    site = ((prices or {}).get("site") or "").strip()
+    monthly = ((prices or {}).get("monthly") or "").strip()
+    return {"price": f" ({site})" if site else "", "monthly": MONTHLY[lang].format(v=monthly) if monthly else ""}
+
+
+def template_message(prospect: dict[str, Any], lang: str, signature: str = "", prices: dict[str, str] | None = None) -> str:
     """Message à partir du modèle fixe. Vide quand il n'y a rien de sérieux à signaler."""
     lang = lang if lang in LANGS else "fr"
+    slots = _price_slots(prices, lang)
     name = prospect.get("name") or prospect.get("host_key") or ""
     kind = prospect.get("kind") or "site"
     audit = prospect.get("audit") or {}
@@ -213,9 +247,9 @@ def template_message(prospect: dict[str, Any], lang: str, signature: str = "") -
     if kind == "presence_only":
         platform = audit.get("platform") or "internet"
         commission = COMMISSION[lang] if platform in BOOKING_PLATFORMS else ""
-        body = TEMPLATES["social_only"][lang].format(name=name, platform=platform, commission=commission)
+        body = TEMPLATES["social_only"][lang].format(name=name, platform=platform, commission=commission, **slots)
     elif kind == "no_site":
-        body = TEMPLATES["no_site"][lang].format(name=name)
+        body = TEMPLATES["no_site"][lang].format(name=name, **slots)
     else:
         chosen = pick_defects(defects)
         if not chosen:
@@ -229,7 +263,8 @@ def template_message(prospect: dict[str, Any], lang: str, signature: str = "") -
     return body + ("\n\n" + sig if sig else "")
 
 
-def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str = "", profile: str = "") -> str:
+def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str = "", profile: str = "",
+               prices: dict[str, str] | None = None) -> str:
     """Message rédigé par l'agent local (client compatible OpenAI de LeadRadar). Lève en cas d'échec."""
     lang = lang if lang in LANGS else "fr"
     kind = prospect.get("kind") or "site"
@@ -237,14 +272,23 @@ def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str 
     defects = prospect.get("defects") or []
     chosen = pick_defects(defects)
 
+    site_price = ((prices or {}).get("site") or "").strip()
+    monthly_price = ((prices or {}).get("monthly") or "").strip()
+    new_site_offer = (
+        "Création d'un site simple à petit prix" + (f" ({site_price})" if site_price else "")
+        + ", puis une mensualité légère" + (f" ({monthly_price} par mois)" if monthly_price else "")
+        + " qui couvre l'hébergement, les mises à jour, les sauvegardes et les petites modifications. "
+        "Engagement d'un an. Les travaux plus importants (nouvelle page, refonte) sont chiffrés à part, seulement si le client en a besoin. "
+        "Ne cite aucun prix qui n'est pas écrit ici."
+    )
     if kind == "presence_only":
         situation = f"Le commerce n'a pas de site à lui, seulement une page {audit.get('platform') or 'sur une plateforme'}."
-        offer = "Création d'un site sans frais de départ, sur abonnement mensuel tout compris (création, hébergement, mises à jour)."
+        offer = new_site_offer
         if (audit.get("platform") or "") in BOOKING_PLATFORMS:
             offer += " Argument possible : ne plus verser de commission à la plateforme sur les réservations directes."
     elif kind == "no_site":
         situation = "Aucun site trouvé au nom du commerce."
-        offer = "Création d'un site sans frais de départ, sur abonnement mensuel tout compris."
+        offer = new_site_offer
     else:
         if not chosen:
             raise ValueError("Aucun défaut sérieux à signaler")
@@ -256,7 +300,7 @@ def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str 
         "Tu rédiges un premier message de prise de contact pour un développeur web indépendant qui écrit à un petit "
         "commerce qui n'a rien demandé. Le message doit être humain, court et honnête.\n"
         "Règles strictes :\n"
-        "- 60 à 110 mots, sans titre, sans liste à puces, sans émoji.\n"
+        "- 60 à 120 mots, sans titre, sans liste à puces, sans émoji.\n"
         "- Commence par une salutation simple, puis le constat précis, en mots de tous les jours (pas de jargon technique).\n"
         "- Ne cite QUE les faits fournis. N'invente ni chiffre, ni statistique, ni client, ni prix, ni délai.\n"
         "- Aucune pression, aucune urgence artificielle, aucune formule creuse.\n"

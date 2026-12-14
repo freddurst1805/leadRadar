@@ -54,7 +54,24 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Historique : une ligne par recherche, pour la retrouver et la relancer sans rien retaper.
+CREATE TABLE IF NOT EXISTS searches (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'place',
+    trade_id TEXT NOT NULL DEFAULT '',
+    place TEXT NOT NULL DEFAULT '',
+    include_no_site INTEGER NOT NULL DEFAULT 0,
+    lang TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    runs INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_run_at TEXT NOT NULL DEFAULT ''
+);
 """
+
+SETTING_KEYS = ("signature", "use_ai", "site_price", "monthly_price")
 
 EDITABLE = {"status", "notes", "follow_up_date", "lang", "email", "phone", "name", "message"}
 
@@ -120,7 +137,7 @@ class ProspectStore:
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         pid, it.get("name") or key, it.get("website") or "", it.get("host_key") or "", trade, place,
-                        campaign, lang, origin, it.get("osm_ref") or "", it.get("phone") or "", it.get("email") or "",
+                        campaign, lang, it.get("origin") or origin, it.get("osm_ref") or "", it.get("phone") or "", it.get("email") or "",
                         it.get("address") or "", "pending" if it.get("website") else "no_site", now, now,
                     ),
                 )
@@ -166,6 +183,8 @@ class ProspectStore:
         clean.update(extra)
         if "message_engine" in fields:
             clean["message_engine"] = str(fields["message_engine"])
+        elif "message" in clean:
+            clean["message_engine"] = "edited"  # retouché à la main : ne sera plus réécrit automatiquement
         if clean:
             clean["updated_at"] = now_iso()
             sets = ", ".join(f"{k} = ?" for k in clean)
@@ -240,22 +259,95 @@ class ProspectStore:
         total = sum(by_status.values())
         return {"total": total, "by_status": by_status, "serious_new": serious, "follow_up_due": due, "campaigns": campaigns}
 
+    def ids_for_campaign(self, campaign: str) -> list[str]:
+        with self._connect() as conn:
+            return [r["id"] for r in conn.execute("SELECT id FROM prospects WHERE campaign = ? AND status != 'dropped'", (campaign,))]
+
+    # ------------------------------------------------------------------ Historique des recherches
+
+    def record_search(self, label: str, *, kind: str = "place", trade_id: str = "", place: str = "",
+                      include_no_site: bool = False, lang: str = "", summary: str = "", count_run: bool = True) -> str:
+        """Crée ou met à jour la fiche d'une recherche. `count_run=False` : fiche reconstituée, sans passage compté."""
+        sid = prospect_id("search|" + label)
+        now = now_iso()
+        with self._lock, self._connect() as conn:
+            if conn.execute("SELECT 1 FROM searches WHERE id = ?", (sid,)).fetchone():
+                if count_run:
+                    conn.execute(
+                        """UPDATE searches SET runs = runs + 1, last_run_at = ?, summary = ?,
+                                               include_no_site = CASE WHEN kind = 'place' THEN ? ELSE include_no_site END
+                           WHERE id = ?""",
+                        (now, summary, int(include_no_site), sid),
+                    )
+            else:
+                first = conn.execute("SELECT MIN(created_at) AS c FROM prospects WHERE campaign = ?", (label,)).fetchone()["c"]
+                conn.execute(
+                    """INSERT INTO searches (id, label, kind, trade_id, place, include_no_site, lang, summary, runs, created_at, last_run_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (sid, label, kind, trade_id, place, int(include_no_site), lang, summary,
+                     1 if count_run else 0, now if count_run else (first or now), now if count_run else (first or "")),
+                )
+        return sid
+
+    def list_searches(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM searches ORDER BY COALESCE(NULLIF(last_run_at, ''), created_at) DESC")]
+            stats = {
+                r["campaign"]: dict(r)
+                for r in conn.execute(
+                    """SELECT campaign, COUNT(*) AS total,
+                              SUM(opportunity >= 4 AND status != 'dropped') AS serious,
+                              SUM(status = 'new') AS untouched,
+                              SUM(status IN ('contacted', 'replied', 'client')) AS contacted
+                       FROM prospects GROUP BY campaign"""
+                )
+            }
+        for row in rows:
+            s = stats.get(row["label"]) or {}
+            row.update(total=int(s.get("total") or 0), serious=int(s.get("serious") or 0),
+                       untouched=int(s.get("untouched") or 0), contacted=int(s.get("contacted") or 0))
+        return rows
+
+    def delete_search(self, search_id: str, everything: bool = False) -> dict[str, int] | None:
+        """Supprime une recherche et ses prospects jamais travaillés. `everything` : tous ses prospects.
+
+        Tant qu'il reste des prospects travaillés, la recherche reste dans l'historique.
+        """
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT label FROM searches WHERE id = ?", (search_id,)).fetchone()
+            if not row:
+                return None
+            sql = "DELETE FROM prospects WHERE campaign = ?" + ("" if everything else " AND status = 'new' AND notes = ''")
+            removed = conn.execute(sql, (row["label"],)).rowcount
+            kept = conn.execute("SELECT COUNT(*) FROM prospects WHERE campaign = ?", (row["label"],)).fetchone()[0]
+            if not kept:
+                conn.execute("DELETE FROM searches WHERE id = ?", (search_id,))
+        return {"removed": removed, "kept": kept}
+
     # ------------------------------------------------------------------ Réglages
 
     def get_settings(self) -> dict[str, str]:
         with self._connect() as conn:
             stored = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
-        return {"signature": stored.get("signature", ""), "use_ai": stored.get("use_ai", "1")}
+        out = {key: stored.get(key, "") for key in SETTING_KEYS}
+        out["use_ai"] = stored.get("use_ai", "1")
+        return out
 
     def set_settings(self, values: dict[str, Any]) -> dict[str, str]:
+        before = self.get_settings()
         with self._lock, self._connect() as conn:
-            for key in ("signature", "use_ai"):
+            for key in SETTING_KEYS:
                 if key in values:
                     val = values[key]
                     if key == "use_ai":
                         val = "1" if val in (True, "1", 1, "true") else "0"
+                    limit = 600 if key == "signature" else 40
                     conn.execute(
                         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        (key, str(val)[:600]),
+                        (key, str(val).strip()[:limit]),
                     )
+            after = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
+            if any(after.get(k, "") != before.get(k, "") for k in ("signature", "site_price", "monthly_price")):
+                # Les brouillons pas encore envoyés seront réécrits avec la nouvelle signature et les nouveaux prix.
+                conn.execute("UPDATE prospects SET message = '', message_engine = '' WHERE status = 'new' AND message_engine = 'template'")
         return self.get_settings()

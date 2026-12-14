@@ -101,11 +101,14 @@ def geocode(place: str) -> dict[str, Any]:
         zone = {"bbox": (south, west, north, east)}
     else:
         raise FinderError(f"Impossible de délimiter « {q} » sur la carte.")
+    # Code de région ISO (« BR-RJ ») : sert à ne pas confondre deux communes homonymes dans un registre national.
+    region = str((best.get("address") or {}).get("ISO3166-2-lvl4") or "")
     return {
         "query": q,
         "name": (best.get("name") or q),
         "display_name": best.get("display_name") or q,
         "country": country,
+        "region": region.split("-", 1)[1] if "-" in region else "",
         "lang": LANG_BY_COUNTRY.get(country, "en"),
         "zone": zone,
     }
@@ -131,7 +134,7 @@ def _first(tags: dict[str, str], *keys: str) -> str:
     return ""
 
 
-def find_businesses(trade_id: str, place: dict[str, Any], limit: int = 400) -> list[dict[str, Any]]:
+def find_businesses(trade_id: str, place: dict[str, Any], limit: int = 400, quick: bool = False) -> list[dict[str, Any]]:
     """Liste les commerces d'un métier dans une zone. Les grandes enseignes sont écartées."""
     trade = TRADE_BY_ID.get(trade_id)
     if not trade:
@@ -142,11 +145,13 @@ def find_businesses(trade_id: str, place: dict[str, Any], limit: int = 400) -> l
     last_err = ""
     # Le serveur principal est souvent saturé quelques secondes : on le retente avant de passer aux miroirs.
     attempts = [(OVERPASS_URLS[0], 0), (OVERPASS_URLS[0], 6), (OVERPASS_URLS[0], 15)] + [(u, 0) for u in OVERPASS_URLS[1:]]
+    if quick:  # simple complément d'une autre source : deux essais, pas plus
+        attempts = [(OVERPASS_URLS[0], 0), (OVERPASS_URLS[1], 0)]
     for endpoint, wait in attempts:
         if wait:
             time.sleep(wait)
         try:
-            answer = _http_json(endpoint, data=payload, timeout=75)
+            answer = _http_json(endpoint, data=payload, timeout=30 if quick else 75)
             if isinstance(answer, dict) and "elements" in answer:
                 data = answer
                 break

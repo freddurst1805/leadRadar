@@ -29,6 +29,7 @@
     selectedId: null,
     detail: null,
     mode: "search",
+    searches: [],
     filters: { status: "active", campaign: "", min: 0, q: "" },
     timer: null,
     wasRunning: false,
@@ -155,13 +156,31 @@
           <div class="px-result hidden" id="px-result"></div>
 
           <details class="px-settings">
-            <summary>Signature des messages</summary>
+            <summary>Signature et prix cités dans les messages</summary>
             <div class="px-settings-body">
-              <textarea id="px-signature" rows="3" placeholder="Prénom Nom&#10;Développeur web&#10;Téléphone ou site"></textarea>
+              <label class="px-field px-grow">
+                <span>Signature</span>
+                <textarea id="px-signature" rows="3" placeholder="Prénom Nom&#10;Développeur web&#10;Téléphone ou site"></textarea>
+              </label>
+              <div class="px-prices">
+                <label class="px-field" title="Cité dans les messages aux commerces sans site. Laisse vide pour ne pas annoncer de prix.">
+                  <span>Création d'un site (facultatif)</span>
+                  <input type="text" id="px-site-price" maxlength="40" placeholder="R$ 600" />
+                </label>
+                <label class="px-field" title="Mensualité de maintenance, citée avec « par mois ». Laisse vide pour ne pas annoncer de prix.">
+                  <span>Maintenance par mois (facultatif)</span>
+                  <input type="text" id="px-monthly-price" maxlength="40" placeholder="R$ 80" />
+                </label>
+              </div>
               <button class="btn btn-secondary btn-sm" id="px-signature-save" type="button">Enregistrer</button>
             </div>
           </details>
         </section>
+
+        <details class="px-history" id="px-history" open>
+          <summary>Recherches enregistrées <span id="px-history-count">0</span></summary>
+          <div class="px-history-list" id="px-history-list"></div>
+        </details>
 
         <div class="px-toolbar">
           <div class="px-tabs" id="px-tabs"></div>
@@ -183,6 +202,8 @@
       </div>`;
 
     $("#px-signature").value = st.meta?.settings?.signature || "";
+    $("#px-site-price").value = st.meta?.settings?.site_price || "";
+    $("#px-monthly-price").value = st.meta?.settings?.monthly_price || "";
     bindShell();
     renderDetail();
   }
@@ -223,15 +244,54 @@
 
     $("#px-signature-save").addEventListener("click", async () => {
       try {
-        const res = await api("settings", { method: "POST", body: { signature: $("#px-signature").value } });
+        const res = await api("settings", { method: "POST", body: {
+          signature: $("#px-signature").value, site_price: $("#px-site-price").value, monthly_price: $("#px-monthly-price").value,
+        } });
         st.meta.settings = res.settings;
-        toast("Signature enregistrée. Elle sera ajoutée aux prochains messages.", "ok");
+        toast("Enregistré. Les messages pas encore retouchés seront réécrits avec ces réglages.", "ok");
+        if (st.selectedId) selectProspect(st.selectedId);
       } catch (err) {
         toast(err.message, "err");
       }
     });
 
-    $("#px-campaign").addEventListener("change", (e) => { st.filters.campaign = e.target.value; loadList(); });
+    $("#px-history-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const search = st.searches.find((x) => x.id === btn.closest("[data-search]").dataset.search);
+      if (!search) return;
+      try {
+        if (btn.dataset.act === "show") {
+          st.filters.campaign = search.label;
+          st.filters.status = "active";
+          renderTabs();
+          renderHistory();
+          await loadList();
+          $("#px-list").scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (btn.dataset.act === "run") {
+          await api(`searches/${search.id}/run`, { method: "POST", body: {} });
+          $("#px-result").classList.add("hidden");
+          toast(`Recherche relancée : ${search.label}`);
+          await refreshStatus();
+        } else if (btn.dataset.act === "delete") {
+          const worked = search.total - search.untouched;
+          const msg = worked
+            ? `Supprimer « ${search.label} » ?\n\n${search.untouched} prospect(s) jamais travaillé(s) seront supprimés. Les ${worked} que tu as déjà triés ou contactés sont gardés.`
+            : `Supprimer « ${search.label} » et ses ${search.total} prospect(s) ?`;
+          if (!window.confirm(msg)) return;
+          const res = await api(`searches/${search.id}/delete`, { method: "POST", body: {} });
+          toast(res.kept ? `${res.removed} supprimé(s), ${res.kept} gardé(s) car déjà travaillé(s).` : `Recherche supprimée (${res.removed} prospect(s)).`, "ok");
+          if (st.filters.campaign === search.label) st.filters.campaign = "";
+          await loadSearches();
+          await refreshStatus();
+          await loadList();
+        }
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    $("#px-campaign").addEventListener("change", (e) => { st.filters.campaign = e.target.value; renderHistory(); loadList(); });
     $("#px-min").addEventListener("change", (e) => { st.filters.min = Number(e.target.value); loadList(); });
     let typing = null;
     $("#px-q").addEventListener("input", (e) => {
@@ -277,6 +337,58 @@
     }
   }
 
+  async function loadSearches() {
+    try {
+      st.searches = (await api("searches")).searches;
+      renderHistory();
+    } catch {
+      /* l'historique est secondaire : on réessaiera au prochain passage */
+    }
+  }
+
+  function dayLabel(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function renderHistory() {
+    const list = $("#px-history-list");
+    if (!list) return;
+    $("#px-history-count").textContent = String(st.searches.length);
+    $("#px-history").classList.toggle("hidden", !st.searches.length);
+    const running = !!st.job?.running;
+    list.innerHTML = st.searches.map((s) => {
+      const when = s.last_run_at || s.created_at;
+      const runs = s.runs > 1 ? ` · lancée ${s.runs} fois` : "";
+      const stats = [
+        `<strong>${s.total}</strong> commerce${s.total > 1 ? "s" : ""}`,
+        `<strong>${s.serious}</strong> cible${s.serious > 1 ? "s" : ""} possible${s.serious > 1 ? "s" : ""} (note 4 et plus)`,
+        s.contacted ? `<strong>${s.contacted}</strong> contacté${s.contacted > 1 ? "s" : ""}` : "",
+      ].filter(Boolean).join(" · ");
+      const runTitle = s.kind === "place"
+        ? "Cherche à nouveau : ajoute les nouveaux commerces et refait le diagnostic des autres, sans toucher à ton suivi"
+        : "Refait le diagnostic de tous les sites de cette liste, sans toucher à ton suivi";
+      return `
+        <div class="px-h-row${st.filters.campaign === s.label ? " active" : ""}" data-search="${esc(s.id)}">
+          <div class="px-h-when" title="Dernier passage de cette recherche">
+            <strong>${esc(dayLabel(when))}</strong>
+            <span>${esc(ago(when))}</span>
+          </div>
+          <div class="px-h-main">
+            <div class="px-h-name">${esc(s.label)}</div>
+            <div class="px-h-meta">${stats}</div>
+            <div class="px-h-date">${s.kind === "place" ? "Par métier et ville" : "Liste d'adresses"}${runs}</div>
+          </div>
+          <div class="px-h-actions">
+            <button class="btn btn-secondary btn-sm" data-act="show" title="N'affiche que les prospects de cette recherche">Voir</button>
+            <button class="btn btn-secondary btn-sm" data-act="run" ${running ? "disabled" : ""} title="${runTitle}">Relancer</button>
+            <button class="btn btn-danger-ghost btn-sm" data-act="delete" ${running ? "disabled" : ""}>Supprimer</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
   function renderJob() {
     const job = st.job || {};
     const box = $("#px-job");
@@ -314,6 +426,7 @@
       renderTabs();
       renderJob();
       if (data.job.running || st.wasRunning) await loadList();
+      if (st.wasRunning !== !!data.job.running) await loadSearches(); // début ou fin de tâche : compteurs et boutons à jour
       st.wasRunning = !!data.job.running;
     } catch {
       /* serveur momentanément indisponible : on réessaiera au prochain tour */
@@ -421,8 +534,9 @@
       : `<li class="px-defect px-none"><div><strong>Rien de notable</strong><span>${esc(st.meta?.kinds?.[p.kind] || "")}</span></div></li>`;
     const allNotes = [...(a.notes || [])];
     if (p.kind === "presence_only" || p.kind === "no_site") {
-      // Ce constat vient de la fiche OpenStreetMap, pas d'une visite : elle peut être incomplète ou ancienne.
-      allNotes.push("Constat tiré de la fiche OpenStreetMap : cherche le commerce sur Google avant d'écrire, il a peut-être un site que la fiche ne mentionne pas.");
+      // Ce constat vient d'une fiche déclarative, pas d'une visite : elle peut être incomplète ou ancienne.
+      const source = p.origin === "cadastur" ? "du registre Cadastur" : "de la fiche OpenStreetMap";
+      allNotes.push(`Constat tiré ${source} : cherche le commerce sur Google avant d'écrire, il a peut-être un site que la fiche ne mentionne pas.`);
     }
     const notes = allNotes.map((n) => `<p class="px-note">${esc(n)}</p>`).join("");
 
@@ -439,7 +553,7 @@
     const msg = p.message || "";
     const mailBody = encodeURIComponent(msg);
     const contactHtml = [
-      contactLine("E-mail", emails.map((e) => `<a href="mailto:${esc(e)}?body=${mailBody}" title="Ouvrir dans la messagerie avec le message">${esc(e)}</a> <button class="px-mini" data-copy="${esc(e)}">copier</button>`).join("<br>")),
+      contactLine("E-mail", emails.map((e) => `<a href="mailto:${esc(e)}" data-mail="${esc(e)}" title="Ouvrir dans la messagerie avec l'objet et le message">${esc(e)}</a> <button class="px-mini" data-copy="${esc(e)}">copier</button>`).join("<br>")),
       contactLine("Téléphone", phones.map((t) => `${esc(t)} <button class="px-mini" data-copy="${esc(t)}">copier</button>`).join("<br>")),
       contactLine("WhatsApp", (c.whatsapp || []).map((w) => `<a href="https://wa.me/${esc(w.replace(/\D/g, ""))}?text=${mailBody}" target="_blank" rel="noopener">${esc(w)}</a>`).join("<br>")),
       contactLine("Pages utiles", [
@@ -454,7 +568,7 @@
     const langs = (st.meta?.langs || ["fr"]).map((l) => `<button class="px-lang${l === p.lang ? " active" : ""}" data-lang="${l}">${LANG_LABEL[l] || l}</button>`).join("");
     const statuses = (st.meta?.statuses || []).map((s) => `<button class="px-st${s.id === p.status ? " active" : ""}" data-status="${s.id}">${esc(s.label)}</button>`).join("");
     const aiOn = !!st.meta?.ai_available;
-    const engine = p.message_engine === "ai" ? "rédigé par ton agent local" : p.message_engine === "template" ? "modèle" : "";
+    const engine = { ai: "rédigé par ton agent local", template: "modèle", edited: "retouché par toi" }[p.message_engine] || "";
 
     box.innerHTML = `
       <header class="px-d-head">
@@ -483,6 +597,10 @@
           <h4>Message</h4>
           <div class="px-langs">${langs}</div>
         </div>
+        <label class="px-field px-subject">
+          <span>Objet de l'e-mail</span>
+          <input type="text" id="px-subject" value="${esc(p.subject || "")}" placeholder="Objet" />
+        </label>
         <textarea id="px-message" rows="11" placeholder="Pas de message : rien de sérieux à signaler sur ce site.">${esc(msg)}</textarea>
         ${p.message_note ? `<p class="px-note">${esc(p.message_note)}</p>` : ""}
         <div class="px-d-actions">
@@ -516,8 +634,10 @@
     try {
       const res = await api(`prospects/${st.detail.id}`, { method: "POST", body: fields });
       const keepNote = st.detail.message_note;
+      const keepSubject = $("#px-subject")?.value;
       st.detail = res.prospect;
       st.detail.message_note = keepNote;
+      if (keepSubject) st.detail.subject = keepSubject; // l'objet retouché à la main survit à un enregistrement
       if (!quiet) toast("Enregistré", "ok");
       await loadList();
       refreshStatus();
@@ -537,6 +657,7 @@
       const res = await api(`prospects/${p.id}/message`, { method: "POST", body: { engine, lang: lang || p.lang } });
       p.message = res.message;
       p.message_engine = res.engine;
+      p.subject = res.subject;
       p.lang = res.lang;
       p.message_note = res.note;
       renderDetail();
@@ -549,6 +670,15 @@
   function bindDetail(p) {
     const box = $("#px-detail");
     box.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy, "Copié")));
+    // Le lien e-mail est construit au clic, avec l'objet et le message tels qu'ils sont à l'écran.
+    // encodeURIComponent et non URLSearchParams : une messagerie afficherait les « + » à la place des espaces.
+    box.querySelectorAll("[data-mail]").forEach((a) =>
+      a.addEventListener("click", () => {
+        const subject = encodeURIComponent($("#px-subject").value.trim());
+        const body = encodeURIComponent($("#px-message").value);
+        a.href = `mailto:${a.dataset.mail}?subject=${subject}&body=${body}`;
+      })
+    );
     box.querySelectorAll(".px-lang").forEach((b) => b.addEventListener("click", () => rewrite("template", b.dataset.lang)));
     box.querySelectorAll(".px-st").forEach((b) =>
       b.addEventListener("click", async () => { await save({ status: b.dataset.status }); renderDetail(); })
@@ -561,7 +691,11 @@
     });
     $("#px-ai").addEventListener("click", () => rewrite("ai"));
     $("#px-template").addEventListener("click", () => rewrite("template"));
-    $("#px-message").addEventListener("change", (e) => save({ message: e.target.value }));
+    $("#px-message").addEventListener("change", async (e) => {
+      await save({ message: e.target.value });
+      const tag = $("#px-engine");
+      if (tag) tag.textContent = "retouché par toi";
+    });
     $("#px-notes").addEventListener("change", (e) => save({ notes: e.target.value }));
     $("#px-follow").addEventListener("change", (e) => save({ follow_up_date: e.target.value }));
 
@@ -612,6 +746,7 @@
     if (!root.querySelector(".px")) renderShell();
     else if (st.detail) renderDetail();
     await refreshStatus();
+    await loadSearches();
     await loadList();
   }
 
