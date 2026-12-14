@@ -1,0 +1,26 @@
+/* Onglets « Discord / Slack » et « Accès rapides » : boutons d'enregistrement et fenêtre « Modifier une liste ». */
+
+.chan-head-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; }
+.chan-actions { margin-top: 8px; align-items: center; }
+
+.chan-tpl-title { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 13px; padding: 5px 8px; }
+
+.chan-modal { width: min(680px, 95vw); max-height: 92vh; display: flex; flex-direction: column; }
+.chan-modal .card-header-row { margin-bottom: 4px; }
+.chan-modal .card-header-row h3 { margin: 0; }
+.chan-modal .form-actions { margin-top: 14px; }
+.chan-count { margin: 0 0 12px; }
+.chan-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 60px; padding-right: 4px; }
+.chan-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); background: var(--bg-input); }
+.chan-row-main { min-width: 0; flex: 1 1 auto; }
+.chan-row-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chan-row-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+code.chan-row-sub { border: none; padding: 0; background: transparent; color: var(--text-muted); font-size: 12px; }
+.chan-row-tools { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
+.chan-mark { color: var(--amber); border-color: rgba(251, 191, 36, 0.3); background: var(--amber-bg); }
+.chan-error { color: var(--rose) !important; }
+
+@media (max-width: 640px) {
+  .chan-row { flex-direction: column; align-items: stretch; }
+  .chan-row-tools { justify-content: flex-end; }
+}

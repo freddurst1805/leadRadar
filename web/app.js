@@ -56,7 +56,6 @@
       sort: "score",
       starred: false,
     },
-    outreachLang: "fr",
     setupLang: "",
     pollTimer: null,
     wasBusy: false,
@@ -526,7 +525,7 @@
 
   async function loadDirectoryHelpers() {
     const dir = await ensureDirectoryLoaded();
-    $("#slack-keywords-box").value = dir.slack_keywords || "";
+    // Les mots-clés Slack sont affichés et enregistrés par channels.js.
     $("#discord-queries-list").innerHTML = (dir.discord_searches || []).map((q, idx) => `
       <div class="query-item">
         <div>
@@ -582,14 +581,6 @@
     }).join("");
   }
 
-  function renderOutreachTemplates(templates) {
-    const t = (templates || {})[state.outreachLang] || (templates || {}).fr || {};
-    $("#tpl-agency-title").textContent = t.agency_title || "Agence Web / Marque blanche";
-    $("#tpl-agency-body").value = t.agency_body || "";
-    $("#tpl-funding-title").textContent = t.funding_title || "CTO Startup (Levée de fonds)";
-    $("#tpl-funding-body").value = t.funding_body || "";
-  }
-
   async function loadManualHubView() {
     const dir = await ensureDirectoryLoaded();
     const hub = dir.manual_hub || {};
@@ -600,7 +591,7 @@
     renderQuickList("#manual-daily-reddit", hub.daily_reddit || [], dailySet, "daily");
     renderQuickList("#manual-daily-communities", hub.daily_communities || [], dailySet, "daily");
     renderQuickList("#manual-weekly-agencies", hub.weekly_agencies || [], dailySet, "daily");
-    renderOutreachTemplates(dir.outreach_templates || {});
+    // Les modèles de messages sont affichés et enregistrés par channels.js.
 
     const allSetup = hub.setup_imap || [];
     const doneCount = allSetup.filter((x) => setupSet.has(x.id)).length;
@@ -1060,13 +1051,11 @@
       }
       loadManualHubView();
     });
-    $$("#outreach-lang-pills .pill").forEach((p) => {
-      p.addEventListener("click", () => {
-        $$("#outreach-lang-pills .pill").forEach((x) => x.classList.remove("active"));
-        p.classList.add("active");
-        state.outreachLang = p.dataset.olang;
-        if (state.directory) renderOutreachTemplates(state.directory.outreach_templates || {});
-      });
+    // Une liste a été modifiée dans channels.js : on relit et on redessine la page ouverte.
+    document.addEventListener("leadradar:channels-changed", () => {
+      state.directory = null;
+      if (state.view === "capture") loadDirectoryHelpers();
+      if (state.view === "manual") loadManualHubView();
     });
     $("#btn-copy-tpl-agency").addEventListener("click", () => copyText($("#tpl-agency-body").value, "Modèle Agence copié !"));
     $("#btn-copy-tpl-funding").addEventListener("click", () => copyText($("#tpl-funding-body").value, "Modèle CTO Startup copié !"));

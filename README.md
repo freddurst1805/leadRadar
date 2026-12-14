@@ -36,6 +36,10 @@ Couverture OpenStreetMap : inégale. Beaucoup de fiches n'ont pas de site rensei
 
 La liste des communautés, annuaires et canaux se modifie depuis la page : ajout d'un lien, modification, suppression, ordre des liens et des groupes, renommage d'un groupe, filtre par langue et recherche. La liste d'origine reste dans `COMMUNITY_DIRECTORY` (`leadradar/config.py`) ; les changements sont enregistrés à part dans `data/directory.json` (`leadradar/directory.py`, page `web/directory.js`). Un lien d'origine jamais retouché suit donc les mises à jour du code, et « Revenir à l'annuaire d'origine » efface tous les changements.
 
+## Discord / Slack et Accès rapides (modifiables)
+
+Les mots-clés Slack, les recherches Discord, les cinq listes de liens d'« Accès rapides » et les modèles de messages d'approche se modifient depuis leurs pages : bouton « Modifier » sur chaque liste (ajout, modification, suppression, ordre), enregistrement direct pour les mots-clés et les modèles. Les valeurs d'origine restent dans `leadradar/config.py` ; les changements sont enregistrés à part dans `data/channels.json` (`leadradar/channels.py`, page `web/channels.js`), et chaque liste peut revenir à son état d'origine.
+
 ## Démarrage rapide
 
 ```powershell

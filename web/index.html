@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/prospection.css" />
   <link rel="stylesheet" href="/directory.css" />
+  <link rel="stylesheet" href="/channels.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -309,14 +310,22 @@
             <div class="card">
               <h3>Pack Mots-clés Slack (1 clic)</h3>
               <p class="muted small">
-                Dans Slack : <em>Préférences → Notifications → Mes mots-clés</em>. Colle cette liste pour être notifié en temps réel sur No-Code France &amp; tes autres workspaces :
+                Dans Slack : <em>Préférences → Notifications → Mes mots-clés</em>. Colle cette liste pour être notifié en temps réel sur No-Code France &amp; tes autres workspaces.
+                Tu peux modifier la liste ici (mots séparés par des virgules) :
               </p>
-              <textarea id="slack-keywords-box" class="code-textarea" rows="4" readonly></textarea>
-              <button class="btn btn-secondary btn-sm" id="btn-copy-slack">Copier les mots-clés Slack</button>
+              <textarea id="slack-keywords-box" class="code-textarea" rows="4" maxlength="2000" aria-label="Mots-clés Slack, séparés par des virgules"></textarea>
+              <div class="btn-row chan-actions">
+                <button class="btn btn-secondary btn-sm" id="btn-copy-slack">Copier les mots-clés Slack</button>
+                <button class="btn btn-primary btn-sm hidden" type="button" id="chan-slack-save">Enregistrer</button>
+                <button class="btn btn-ghost btn-sm hidden" type="button" id="chan-slack-reset">Revenir à la liste d'origine</button>
+              </div>
             </div>
 
             <div class="card">
-              <h3>Recherches rapides Discord</h3>
+              <div class="card-header-row">
+                <h3>Recherches rapides Discord</h3>
+                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="discord">Modifier</button>
+              </div>
               <p class="muted small">Copie et colle directement dans la barre de recherche de tes serveurs Discord (Supabase, Lovable, Bolt…) :</p>
               <div id="discord-queries-list" class="queries-list"></div>
             </div>
@@ -346,7 +355,10 @@
           <div class="card">
             <div class="card-header-row">
               <h3>1. Discord &amp; Slack</h3>
-              <span class="badge">5 min/jour</span>
+              <div class="chan-head-tools">
+                <span class="badge">5 min/jour</span>
+                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="daily_chat">Modifier</button>
+              </div>
             </div>
             <div id="manual-daily-chat" class="quick-links-list"></div>
           </div>
@@ -354,7 +366,10 @@
           <div class="card">
             <div class="card-header-row">
               <h3>2. Reddit (trié par New)</h3>
-              <span class="badge">5 min/jour</span>
+              <div class="chan-head-tools">
+                <span class="badge">5 min/jour</span>
+                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="daily_reddit">Modifier</button>
+              </div>
             </div>
             <div id="manual-daily-reddit" class="quick-links-list"></div>
           </div>
@@ -362,7 +377,10 @@
           <div class="card">
             <div class="card-header-row">
               <h3>3. Fondateurs &amp; E-commerce</h3>
-              <span class="badge">5 min/jour</span>
+              <div class="chan-head-tools">
+                <span class="badge">5 min/jour</span>
+                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="daily_communities">Modifier</button>
+              </div>
             </div>
             <div id="manual-daily-communities" class="quick-links-list"></div>
           </div>
@@ -373,7 +391,10 @@
           <div class="card">
             <div class="card-header-row">
               <h3>4. Agences web, Marque blanche &amp; Reprises</h3>
-              <span class="badge badge-cat-agency_partner">2× / semaine</span>
+              <div class="chan-head-tools">
+                <span class="badge badge-cat-agency_partner">2× / semaine</span>
+                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="weekly_agencies">Modifier</button>
+              </div>
             </div>
             <p class="muted small" style="margin-top:0">Cible 5 agences le mardi + 5 le jeudi (Design / SEO / Webflow / Framer) et ajoute chaque prise de contact dans ton CRM.</p>
             <div id="manual-weekly-agencies" class="quick-links-list"></div>
@@ -392,17 +413,25 @@
             <div class="form-grid">
               <div>
                 <div class="card-header-row" style="margin-bottom:6px">
-                  <strong class="small" id="tpl-agency-title">Agence Web / Marque blanche</strong>
+                  <input type="text" class="chan-tpl-title" id="tpl-agency-title" maxlength="120" aria-label="Titre du modèle" />
                   <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-agency">Copier</button>
                 </div>
-                <textarea id="tpl-agency-body" rows="6"></textarea>
+                <textarea id="tpl-agency-body" rows="6" maxlength="4000" aria-label="Message du modèle"></textarea>
+                <div class="btn-row chan-actions">
+                  <button class="btn btn-primary btn-sm hidden" type="button" data-chan-tpl-save="agency">Enregistrer ce modèle</button>
+                  <button class="btn btn-ghost btn-sm hidden" type="button" data-chan-tpl-reset="agency">Revenir au modèle d'origine</button>
+                </div>
               </div>
               <div>
                 <div class="card-header-row" style="margin-bottom:6px">
-                  <strong class="small" id="tpl-funding-title">CTO Startup (Levée de fonds)</strong>
+                  <input type="text" class="chan-tpl-title" id="tpl-funding-title" maxlength="120" aria-label="Titre du modèle" />
                   <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-funding">Copier</button>
                 </div>
-                <textarea id="tpl-funding-body" rows="6"></textarea>
+                <textarea id="tpl-funding-body" rows="6" maxlength="4000" aria-label="Message du modèle"></textarea>
+                <div class="btn-row chan-actions">
+                  <button class="btn btn-primary btn-sm hidden" type="button" data-chan-tpl-save="funding">Enregistrer ce modèle</button>
+                  <button class="btn btn-ghost btn-sm hidden" type="button" data-chan-tpl-reset="funding">Revenir au modèle d'origine</button>
+                </div>
               </div>
             </div>
           </div>
@@ -424,6 +453,7 @@
                 <button class="pill" data-slang="ES">ES</button>
                 <button class="pill" data-slang="PT">PT</button>
               </div>
+              <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="setup_imap">Modifier</button>
             </div>
           </div>
           <div class="progress-bar" style="margin-bottom:14px">
@@ -899,6 +929,9 @@
   <!-- Formulaire d'un lien de l'annuaire (contenu généré par directory.js) -->
   <div class="modal-backdrop hidden" id="dir-modal"></div>
 
+  <!-- Fenêtre « Modifier une liste » de Discord / Slack et d'Accès rapides (contenu généré par channels.js) -->
+  <div class="modal-backdrop hidden" id="chan-modal"></div>
+
   <!-- Modal Briefing Markdown -->
   <div class="modal-backdrop hidden" id="export-modal">
     <div class="modal">
@@ -936,5 +969,6 @@
   <script src="/app.js"></script>
   <script src="/prospection.js"></script>
   <script src="/directory.js"></script>
+  <script src="/channels.js"></script>
 </body>
 </html>
