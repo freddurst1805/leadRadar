@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import audit as audit_mod
-from . import cadastur, finder, messages
+from . import atout_france, cadastur, finder, messages
 from .store import STATUSES, ProspectStore
 
 log = logging.getLogger("leadradar.prospection")
@@ -67,7 +67,7 @@ class ProspectionService:
         def runner() -> None:
             try:
                 self.job["summary"] = work()
-            except (finder.FinderError, cadastur.CadasturError) as e:
+            except (finder.FinderError, cadastur.CadasturError, atout_france.AtoutFranceError) as e:
                 self.job["error"] = str(e)
             except Exception as e:  # une tâche de fond ne doit jamais faire tomber le serveur
                 log.exception("Tâche Prospection en échec : %s", e)
@@ -125,12 +125,21 @@ class ProspectionService:
             # Registre officiel d'abord, quand il en existe un pour ce pays et ce métier : bien plus complet.
             registry: list[dict[str, Any]] = []
             registry_note = ""
-            if place["country"] == "br" and trade_id == "hotel":
-                self.job["current"] = "Lecture du registre officiel Cadastur…"
+            registry_name = ""
+            if place["country"] == "br" and trade_id in cadastur.REGISTRIES:
+                registry_name = "Cadastur"
+                self.job["current"] = f"Lecture du registre officiel Cadastur ({cadastur.REGISTRIES[trade_id]['label']})…"
                 try:
-                    registry = cadastur.find_lodgings(self.data_dir / "cadastur", place["name"], place.get("region", ""))
+                    registry = cadastur.find_businesses(self.data_dir / "cadastur", trade_id, place["name"], place.get("region", ""))
                 except cadastur.CadasturError as e:
                     registry_note = f" Registre Cadastur indisponible ({e})."
+            elif place["country"] == "fr" and trade_id in atout_france.TRADES:
+                registry_name = "Atout France"
+                self.job["current"] = "Lecture de la liste officielle Atout France des hébergements classés…"
+                try:
+                    registry = atout_france.find_businesses(self.data_dir / "atout-france", trade_id, place["name"])
+                except atout_france.AtoutFranceError as e:
+                    registry_note = f" Liste Atout France indisponible ({e})."
 
             self.job["current"] = f"Recherche dans OpenStreetMap : {place['display_name']}"
             try:
@@ -159,7 +168,7 @@ class ProspectionService:
                 extra = f" ({len(without)} fiche(s) sans site connu : coche la case pour les inclure)" if without else ""
                 return f"Aucun commerce avec un site trouvé pour « {trade['label']} » à {place['display_name']}{extra}.{registry_note}"
             audited, serious = self._audit_many(ids)
-            source = f", dont {sum(1 for b in kept if b.get('origin') == 'cadastur')} du registre Cadastur" if registry else ""
+            source = f", dont {sum(1 for b in kept if b.get('origin') in ('cadastur', 'atout-france'))} du registre {registry_name}" if registry else ""
             cut = f" (limité à {MAX_PER_RUN} par recherche sur {len(wanted)})" if len(wanted) > MAX_PER_RUN else ""
             stopped = " Arrêté avant la fin." if self._cancel.is_set() else ""
             left_out = f" {len(without)} autre(s) sans site déclaré, non inclus (coche la case pour les ajouter)." if without and not include_no_site else ""

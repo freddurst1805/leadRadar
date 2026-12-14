@@ -1,11 +1,13 @@
-"""Cadastur : registre officiel brésilien des hébergements touristiques (ministère du Tourisme).
+"""Cadastur : registre officiel brésilien des prestataires touristiques (ministère du Tourisme).
 
-Données ouvertes (licence ODbL), un classeur national publié chaque trimestre sur dados.turismo.gov.br,
-avec pour chaque établissement son nom, sa ville, son téléphone, son e-mail et son site déclarés.
-L'inscription est obligatoire pour les hébergements : c'est bien plus complet qu'OpenStreetMap
-(346 établissements à Búzios, contre 25 fiches avec site dans OpenStreetMap).
+Données ouvertes (licence ODbL), un classeur national par activité publié chaque trimestre sur
+dados.turismo.gov.br, avec pour chaque établissement son nom, sa ville, son téléphone, son e-mail et son
+site déclarés. L'inscription est obligatoire pour les hébergements et les agences : c'est bien plus complet
+qu'OpenStreetMap (346 hébergements à Búzios, contre 25 fiches avec site dans OpenStreetMap).
 
-Le classeur est téléchargé une fois dans `data/cadastur/`, puis rafraîchi quand il a plus de 60 jours.
+Classeurs utilisés, par métier de la prospection : hébergements, campings, agences de tourisme,
+restaurants / cafés / bars (tous au même format). Chacun est téléchargé une fois dans `data/cadastur/`,
+puis rafraîchi quand il a plus de 60 jours.
 Il est lu avec la bibliothèque standard (un .xlsx est une archive zip de fichiers XML).
 """
 from __future__ import annotations
@@ -25,7 +27,19 @@ from .audit import normalize_url, site_key
 
 log = logging.getLogger("leadradar.prospection.cadastur")
 
-PACKAGE_API = "https://dados.turismo.gov.br/api/3/action/package_show?id=meios-de-hospedagem"
+PACKAGE_API = "https://dados.turismo.gov.br/api/3/action/package_show?id={package}"
+
+# Métier de la prospection → classeur Cadastur (jeu de données, nom du fichier local, types gardés).
+# Le classeur des restaurants mêle restaurants, bars et cafétérias : la colonne « Tipo » les sépare.
+REGISTRIES: dict[str, dict[str, Any]] = {
+    "hotel": {"package": "meios-de-hospedagem", "file": "meio-de-hospedagem", "label": "hébergements"},
+    "camping": {"package": "acampamento-turistico", "file": "acampamento-turistico", "label": "campings"},
+    "travel": {"package": "agencia-de-turismo", "file": "agencia-de-turismo", "label": "agences de tourisme"},
+    "restaurant": {"package": "restaurantes-cafeterias-e-bares", "file": "restaurante", "label": "restaurants",
+                   "kinds": {"restaurante", "similar"}},
+    "cafe": {"package": "restaurantes-cafeterias-e-bares", "file": "restaurante", "label": "cafés et bars",
+             "kinds": {"bar", "cafeteria"}},
+}
 USER_AGENT = "LeadRadar/1.0"
 MAX_AGE_DAYS = 60
 MAX_DOWNLOAD_BYTES = 40_000_000
@@ -44,6 +58,7 @@ COLUMNS = {
     "website": "website",
     "tipo de hospedagem": "type",
     "numero de inscricao do cnpj": "cnpj",
+    "tipo": "kind",
 }
 SMALL_WORDS = {"de", "da", "do", "das", "dos", "e", "del", "la", "le", "du", "di"}
 
@@ -74,8 +89,8 @@ def pretty_name(raw: str) -> str:
 
 # --------------------------------------------------------------------------- Téléchargement
 
-def _latest_resource() -> dict[str, str]:
-    req = urllib.request.Request(PACKAGE_API, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+def _latest_resource(package: str) -> dict[str, str]:
+    req = urllib.request.Request(PACKAGE_API.format(package=package), headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
     resources = [r for r in (data.get("result") or {}).get("resources") or [] if str(r.get("url", "")).lower().endswith(".xlsx")]
@@ -88,18 +103,24 @@ def _latest_resource() -> dict[str, str]:
     return {"url": url, "name": str(best.get("name") or ""), "created": str(best.get("created") or "")}
 
 
-def ensure_file(folder: Path, force: bool = False) -> Path:
+def _cache_name(registry: dict[str, Any]) -> str:
+    # Le cache des hébergements garde son ancien nom, pour ne pas relire le classeur déjà téléchargé.
+    return "lodgings.json" if registry["file"] == "meio-de-hospedagem" else f"{registry['file']}.json"
+
+
+def ensure_file(folder: Path, force: bool = False, registry: dict[str, Any] | None = None) -> Path:
     """Retourne le classeur local, en le téléchargeant s'il manque ou s'il a plus de 60 jours.
 
     Si le portail ne répond pas mais qu'un classeur existe déjà, on garde l'ancien.
     """
+    registry = registry or REGISTRIES["hotel"]
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / "meio-de-hospedagem.xlsx"
+    target = folder / f"{registry['file']}.xlsx"
     fresh = target.exists() and (time.time() - target.stat().st_mtime) < MAX_AGE_DAYS * 86400
     if fresh and not force:
         return target
     try:
-        res = _latest_resource()
+        res = _latest_resource(registry["package"])
         req = urllib.request.Request(res["url"], headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
         tmp = target.with_suffix(".part")
         with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as fh:
@@ -113,8 +134,8 @@ def ensure_file(folder: Path, force: bool = False) -> Path:
             if "xl/workbook.xml" not in z.namelist():
                 raise CadasturError("Le fichier Cadastur reçu n'est pas un classeur Excel.")
         tmp.replace(target)
-        (folder / "source.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
-        (folder / "lodgings.json").unlink(missing_ok=True)
+        (folder / f"{registry['file']}.source.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
+        (folder / _cache_name(registry)).unlink(missing_ok=True)
         log.info("Classeur Cadastur téléchargé : %s", res["name"])
     except CadasturError:
         if not target.exists():
@@ -180,10 +201,10 @@ def read_rows(path: Path) -> list[dict[str, str]]:
         return rows
 
 
-def load_lodgings(folder: Path) -> list[dict[str, str]]:
-    """Tous les hébergements du registre, avec un cache JSON pour ne lire le classeur qu'une fois."""
-    xlsx = ensure_file(folder)
-    cache = folder / "lodgings.json"
+def load_rows(folder: Path, registry: dict[str, Any]) -> list[dict[str, str]]:
+    """Toutes les lignes d'un classeur, avec un cache JSON pour ne lire le classeur qu'une fois."""
+    xlsx = ensure_file(folder, registry=registry)
+    cache = folder / _cache_name(registry)
     if cache.exists() and cache.stat().st_mtime >= xlsx.stat().st_mtime:
         try:
             return json.loads(cache.read_text(encoding="utf-8"))
@@ -196,14 +217,27 @@ def load_lodgings(folder: Path) -> list[dict[str, str]]:
 
 # --------------------------------------------------------------------------- Recherche
 
+def load_lodgings(folder: Path) -> list[dict[str, str]]:
+    return load_rows(folder, REGISTRIES["hotel"])
+
+
 def find_lodgings(folder: Path, city: str, uf: str = "") -> list[dict[str, Any]]:
-    """Hébergements en activité d'une commune, au format des commerces de `finder`."""
+    """Hébergements en activité d'une commune (conservé pour les appels existants)."""
+    return find_businesses(folder, "hotel", city, uf)
+
+
+def find_businesses(folder: Path, trade_id: str, city: str, uf: str = "") -> list[dict[str, Any]]:
+    """Établissements en activité d'une commune pour un métier, au format des commerces de `finder`."""
+    registry = REGISTRIES[trade_id]
+    kinds = registry.get("kinds")
     wanted = fold(city)
     uf = (uf or "").upper()
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for r in load_lodgings(folder):
+    for r in load_rows(folder, registry):
         if fold(r.get("city", "")) != wanted or (uf and r.get("uf", "").upper() != uf):
+            continue
+        if kinds and fold(r.get("kind", "")) not in kinds:
             continue
         if fold(r.get("registration", "regular")) != "regular" or "encerr" in fold(r.get("activity", "")):
             continue

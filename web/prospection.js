@@ -535,7 +535,7 @@
     const allNotes = [...(a.notes || [])];
     if (p.kind === "presence_only" || p.kind === "no_site") {
       // Ce constat vient d'une fiche déclarative, pas d'une visite : elle peut être incomplète ou ancienne.
-      const source = p.origin === "cadastur" ? "du registre Cadastur" : "de la fiche OpenStreetMap";
+      const source = { cadastur: "du registre Cadastur", "atout-france": "de la liste Atout France" }[p.origin] || "de la fiche OpenStreetMap";
       allNotes.push(`Constat tiré ${source} : cherche le commerce sur Google avant d'écrire, il a peut-être un site que la fiche ne mentionne pas.`);
     }
     const notes = allNotes.map((n) => `<p class="px-note">${esc(n)}</p>`).join("");
