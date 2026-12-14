@@ -7,6 +7,7 @@
   <link rel="icon" href="/favicon.ico" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/prospection.css" />
+  <link rel="stylesheet" href="/directory.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -437,15 +438,10 @@
         <div class="section-intro">
           <div>
             <h2>Annuaire des communautés &amp; performance</h2>
-            <p class="muted">Tous les liens vérifiés (FR, EN, ES, PT) et les statistiques des sources les plus productives sur les 7 derniers jours.</p>
+            <p class="muted">Tes communautés, annuaires et canaux, à compléter et à ranger comme tu veux, et les statistiques des sources les plus productives sur les 7 derniers jours.</p>
           </div>
-          <div class="pills" id="dir-lang-pills">
-            <button class="pill active" data-dlang="">Toutes</button>
-            <button class="pill" data-dlang="EN">EN</button>
-            <button class="pill" data-dlang="FR">FR</button>
-            <button class="pill" data-dlang="ES">ES</button>
-            <button class="pill" data-dlang="PT">PT</button>
-          </div>
+          <!-- Langues présentes dans l'annuaire : rempli par directory.js -->
+          <div class="pills" id="dir-lang-pills"></div>
         </div>
 
         <div class="card" id="source-perf-card">
@@ -466,6 +462,8 @@
           </div>
         </div>
 
+        <!-- Recherche, ajout et mode modification : rendus par directory.js -->
+        <div id="dir-toolbar" class="dirx-toolbar"></div>
         <div id="directory-groups" class="directory-groups"></div>
       </section>
 
@@ -898,6 +896,9 @@
     </div>
   </aside>
 
+  <!-- Formulaire d'un lien de l'annuaire (contenu généré par directory.js) -->
+  <div class="modal-backdrop hidden" id="dir-modal"></div>
+
   <!-- Modal Briefing Markdown -->
   <div class="modal-backdrop hidden" id="export-modal">
     <div class="modal">
@@ -934,5 +935,6 @@
 
   <script src="/app.js"></script>
   <script src="/prospection.js"></script>
+  <script src="/directory.js"></script>
 </body>
 </html>

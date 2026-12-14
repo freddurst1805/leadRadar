@@ -56,7 +56,6 @@
       sort: "score",
       starred: false,
     },
-    dirLang: "",
     outreachLang: "fr",
     setupLang: "",
     pollTimer: null,
@@ -630,27 +629,7 @@
           </tr>`).join("")
       : `<tr><td colspan="5" class="muted">Lance une collecte pour voir la performance par source.</td></tr>`;
 
-    // Communautés groupées
-    const filtered = (dir.communities || []).filter((c) => !state.dirLang || c.lang === state.dirLang);
-    const groups = {};
-    for (const c of filtered) {
-      (groups[c.group] ||= []).push(c);
-    }
-    $("#directory-groups").innerHTML = Object.entries(groups).map(([gName, items]) => `
-      <div class="dir-group">
-        <h3>${esc(gName)}</h3>
-        <div class="dir-grid">
-          ${items.map((c) => `
-            <div class="dir-card">
-              <div class="dir-card-head">
-                <a class="dir-card-title" href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.name)} ↗</a>
-                <span class="badge badge-lang">${esc(c.lang)}</span>
-              </div>
-              <div><span class="badge">${esc(c.mode)}</span></div>
-              <div class="muted small">${esc(c.tip)}</div>
-            </div>`).join("")}
-        </div>
-      </div>`).join("");
+    // La liste des communautés (affichage et édition) est gérée par directory.js.
   }
 
   // --------------------------------------------------------------------------- Vue Sources & IMAP
@@ -1053,16 +1032,6 @@
       if (!btn || !state.directory) return;
       const q = state.directory.discord_searches[Number(btn.dataset.copyDq)];
       if (q) copyText(q.query, `Requête « ${q.label} » copiée !`);
-    });
-
-    // Annuaire filtre langue
-    $$("#dir-lang-pills .pill").forEach((p) => {
-      p.addEventListener("click", () => {
-        $$("#dir-lang-pills .pill").forEach((x) => x.classList.remove("active"));
-        p.classList.add("active");
-        state.dirLang = p.dataset.dlang;
-        loadDirectoryView();
-      });
     });
 
     // Page Accès rapides (sources manuelles)

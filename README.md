@@ -24,12 +24,17 @@ Python 3 (bibliothèque standard + SQLite, zéro dépendance externe) + applicat
 
 Deuxième outil hébergé dans la même fenêtre (menu **Prospection → Diagnostic de sites**), indépendant du radar d'annonces : sa propre base (`data/prospection.db`), ses propres routes (`/api/prospection/...`), sa propre page (`web/prospection.js`, `web/prospection.css`). Code dans `leadradar/prospection/`.
 
-1. **Trouver** : par métier et ville (fiches OpenStreetMap, via Nominatim + Overpass) ou en collant une liste d'adresses de sites.
+1. **Trouver** : par métier et ville (fiches OpenStreetMap, via Nominatim + Overpass ; pour les hébergements au Brésil, le registre officiel Cadastur en plus, voir `cadastur.py`) ou en collant une liste d'adresses de sites.
 2. **Diagnostiquer** : une visite de la page d'accueil par site (`audit.py`) : certificat expiré ou invalide, absence de HTTPS, site non adapté aux téléphones, erreurs visibles, WordPress / Joomla / Drupal / PHP dépassés, lenteur, site injoignable, commerce qui n'a qu'une page Facebook ou Booking. Note d'opportunité de 0 à 10.
-3. **Contacter** : e-mail, téléphone, WhatsApp et pages contact relevés sur le site ; message prêt en FR / PT / ES / EN, écrit à partir d'un modèle ou par l'agent local (Ajean) s'il tourne. Rien n'est envoyé automatiquement.
+3. **Contacter** : e-mail, téléphone, WhatsApp et pages contact relevés sur le site ; message et objet d'e-mail prêts en FR / PT / ES / EN, écrits à partir d'un modèle ou par l'agent local (Ajean) s'il tourne. Rien n'est envoyé automatiquement. Offre aux commerces sans site : site simple à petit prix, puis mensualité légère avec engagement d'un an, gros travaux chiffrés à part (prix facultatifs dans les réglages de la page).
 4. **Suivre** : statuts (À trier, À contacter, Contacté, A répondu, Client, Écarté), notes et date de relance. Les prospects ne sont jamais purgés.
+5. **Retrouver** : chaque recherche est enregistrée (panneau « Recherches enregistrées ») et peut être affichée seule, relancée ou supprimée.
 
-Couverture OpenStreetMap : bonne pour les restaurants, hôtels et commerces, faible pour les artisans (peu de fiches avec site). Dans ce cas, passer par « Coller des adresses ».
+Couverture OpenStreetMap : inégale. Beaucoup de fiches n'ont pas de site renseigné (25 sur 133 hébergements à Búzios), et les artisans sont presque absents. Le registre Cadastur (classeur trimestriel, téléchargé dans `data/cadastur/` et rafraîchi après 60 jours) en donne 336 pour la même ville. Pour le reste, passer par « Coller des adresses ».
+
+## Annuaire & Canaux (modifiable)
+
+La liste des communautés, annuaires et canaux se modifie depuis la page : ajout d'un lien, modification, suppression, ordre des liens et des groupes, renommage d'un groupe, filtre par langue et recherche. La liste d'origine reste dans `COMMUNITY_DIRECTORY` (`leadradar/config.py`) ; les changements sont enregistrés à part dans `data/directory.json` (`leadradar/directory.py`, page `web/directory.js`). Un lien d'origine jamais retouché suit donc les mises à jour du code, et « Revenir à l'annuaire d'origine » efface tous les changements.
 
 ## Démarrage rapide
 

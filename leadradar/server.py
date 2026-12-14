@@ -17,7 +17,6 @@ from . import APP_NAME, VERSION
 from .ai_engine import LeadAnalyzer
 from .collectors import collect_all_sources, test_reddit_oauth
 from .config import (
-    COMMUNITY_DIRECTORY,
     DATA_DIR,
     DISCORD_SEARCH_TEMPLATES,
     EXPORTS_DIR,
@@ -41,6 +40,7 @@ from .desktop import (
 )
 from .heuristics import score_lead_heuristic
 from .imap_ingestor import test_imap_connection
+from .directory import DirectoryStore
 from .prospection import ProspectionService
 
 log = logging.getLogger("leadradar.server")
@@ -96,6 +96,7 @@ class AppState:
         self.analyzer = LeadAnalyzer(self.db, self.get_config)
         # Outil Prospection : autonome (sa base, ses routes), il ne partage que la config de l'agent local.
         self.prospection = ProspectionService(self.get_config)
+        self.directory = DirectoryStore()
         self.presence = Presence()
         self.collect_lock = threading.Lock()
         self.nightly_lock = threading.Lock()
@@ -518,9 +519,12 @@ def make_handler(state: AppState):
                     )
 
                 if path == "/api/directory":
+                    listing = state.directory.list()
                     return self._send_json(
                         {
-                            "communities": COMMUNITY_DIRECTORY,
+                            "communities": listing["communities"],
+                            "removed_defaults": listing["removed_defaults"],
+                            "customized": listing["customized"],
                             "manual_hub": MANUAL_SOURCES_HUB,
                             "outreach_templates": OUTREACH_TEMPLATES,
                             "slack_keywords": SLACK_KEYWORDS,
@@ -583,6 +587,9 @@ def make_handler(state: AppState):
 
                 if path.startswith("/api/prospection/"):
                     code, payload = state.prospection.handle("POST", path, {}, body)
+                    return self._send_json(payload, code)
+                if path.startswith("/api/directory/"):
+                    code, payload = state.directory.handle("POST", path, body)
                     return self._send_json(payload, code)
 
                 if path == "/api/collect":
@@ -885,6 +892,9 @@ def make_handler(state: AppState):
             try:
                 if path.startswith("/api/prospection/"):
                     code, payload = state.prospection.handle("DELETE", path, {}, {})
+                    return self._send_json(payload, code)
+                if path.startswith("/api/directory/"):
+                    code, payload = state.directory.handle("DELETE", path, {})
                     return self._send_json(payload, code)
 
                 m_lead = re.fullmatch(r"/api/leads/([a-f0-9]+)", path)

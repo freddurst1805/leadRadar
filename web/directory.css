@@ -1,0 +1,23 @@
+/* Annuaire & Canaux : barre d'outils, mode modification et formulaire (complète les styles .dir-* existants). */
+
+.dirx-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 0 14px; }
+.dirx-toolbar input[type="search"] { flex: 1 1 260px; max-width: 420px; }
+.dirx-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.dirx-on { border-color: var(--accent); color: var(--accent); }
+
+.dirx-group-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; min-height: 30px; }
+.dirx-group-head h3 { margin: 0; }
+.dirx-count { font-size: 11px; font-weight: 700; padding: 1px 7px; margin-left: 4px; border-radius: 999px; background: var(--bg-input); border: 1px solid var(--border); color: var(--text-soft); vertical-align: middle; }
+.dirx-tools { display: flex; gap: 2px; flex-wrap: wrap; }
+.dirx-rename { display: flex; gap: 8px; align-items: center; flex: 1 1 auto; flex-wrap: wrap; }
+.dirx-rename input { flex: 1 1 220px; max-width: 380px; }
+
+.dirx-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.dirx-mark { color: var(--amber); border-color: rgba(251, 191, 36, 0.3); background: var(--amber-bg); }
+.dirx-card-tools { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--border); }
+.dirx-card-tools .btn-secondary { margin-left: auto; }
+
+.dirx-modal { width: min(560px, 95vw); max-height: 92vh; overflow-y: auto; }
+.dirx-modal .card-header-row { margin-bottom: 12px; }
+.dirx-modal .form-actions { margin-top: 14px; }
+.dirx-error { color: var(--rose) !important; }
