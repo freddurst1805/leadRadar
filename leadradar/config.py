@@ -1397,6 +1397,7 @@ DEFAULT_CONFIG = {
             "linkedin.com",
             "jobup.ch",
             "jobs.ch",
+            "welcometothejungle.com",
             "freelancer.com",
             "himalayas.app",
             "wordpress.net",
