@@ -158,7 +158,7 @@ def parse_dt_iso(val: Any) -> str:
                 return d.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
         except (TypeError, ValueError, IndexError):
             continue
-    return utcnow_iso()
+    return _fr_absolute_date(s) or utcnow_iso()
 
 
 def http_get(url: str, headers: dict[str, str] | None = None, timeout: int = 20) -> bytes:
@@ -214,6 +214,9 @@ def build_lead(
         base_score=src.get("base_score"),
         max_score=src.get("max_score"),
     )
+    # Une source peut imposer sa catégorie quand le texte trompe les mots-clés (« Site web : … » d'un annuaire)
+    if src.get("force_category"):
+        scored["heuristic_category"] = src["force_category"]
     return {
         "id": make_lead_id(src["id"], external_key or url),
         "source_id": src["id"],
@@ -1535,6 +1538,277 @@ def fetch_reddit(src: dict[str, Any], cfg: dict[str, Any] | None = None) -> list
 
 # --------------------------------------------------------------------------- Orchestrateur
 
+# --------------------------------------------------------------------------- Lecture légère de pages publiques
+# Sources sans flux ni API : on lit leur page d'annonces comme un visiteur, avec l'identité déclarée du radar.
+# La collecte tourne toutes les deux heures, mais une page d'annonces ne mérite pas plus d'une lecture par jour :
+# la page est gardée en mémoire entre deux collectes.
+PAGE_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", "Accept-Language": "fr-FR,fr;q=0.9"}
+_PAGE_CACHE: dict[str, tuple[float, str]] = {}
+_PAGE_CACHE_LOCK = threading.Lock()
+
+
+def http_get_page(url: str, max_age_hours: float = 20, timeout: int = 25) -> str:
+    """Page en texte, relue sur le site seulement si la copie en mémoire a plus de `max_age_hours`."""
+    now = time.time()
+    with _PAGE_CACHE_LOCK:
+        hit = _PAGE_CACHE.get(url)
+        if hit and now - hit[0] < max_age_hours * 3600:
+            return hit[1]
+    text = http_get(url, headers=PAGE_HEADERS, timeout=timeout).decode("utf-8", "replace")
+    with _PAGE_CACHE_LOCK:
+        if len(_PAGE_CACHE) > 400:
+            _PAGE_CACHE.clear()
+        _PAGE_CACHE[url] = (now, text)
+    return text
+
+
+_FR_MONTHS = (
+    ("janv", 1), ("jan", 1), ("févr", 2), ("fév", 2), ("fev", 2), ("mars", 3), ("mar", 3), ("avr", 4), ("mai", 5),
+    ("juin", 6), ("juil", 7), ("août", 8), ("aou", 8), ("sept", 9), ("sep", 9), ("oct", 10), ("nov", 11),
+    ("déc", 12), ("dec", 12),
+)
+_FR_DATE_RE = re.compile(r"\b(\d{1,2})(?:er)?\s+([a-zéûô]{3,9})\.?\s+(20\d{2})\b", re.I)
+
+
+def _fr_absolute_date(txt: str) -> str:
+    """« 11 décembre 2026 » ou « 14 déc 2026 - 4:00am » → date ISO (UTC) ; vide si le texte n'est pas reconnu."""
+    m = _FR_DATE_RE.search(txt or "")
+    if not m:
+        return ""
+    name = m.group(2).lower()
+    month = next((n for prefix, n in _FR_MONTHS if name.startswith(prefix)), 0)
+    try:
+        return datetime(int(m.group(3)), month, int(m.group(1)), tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return ""
+
+
+def _page_changed(site: str) -> RuntimeError:
+    """Erreur visible dans « Sources & IMAP » : mieux qu'une source qui ne remonte plus rien sans rien dire."""
+    return RuntimeError(f"{site} : aucune annonce trouvée dans la page, sa structure a sans doute changé")
+
+
+PEPITES_BASE = "https://lespepitestech.com"
+# Annonces où une startup cherche quelqu'un pour construire son produit (et non un local, un repreneur ou des abonnés)
+PEPITES_NEED_RE = re.compile(
+    r"(partenaire technique|associ[ée]e? (technique|cto)|\bcto\b|d[ée]veloppeu(r|se)|prestataire (technique|web|informatique)|agence web|"
+    r"(d[ée]velopp|cr[ée]|construi|refon|r[ée]alis)\w*\s+(une?|notre|son|sa|mon|ma|le|la|l')\s*"
+    r"(application|appli\b|app\b|site|plateforme|mvp|logiciel|saas|outil)|"
+    r"(aide|partenaire) pour (le )?d[ée]veloppement)",
+    re.I,
+)
+# Rubriques sans besoin de développement : vente d'entreprise, bureaux, tours de table
+PEPITES_SKIP_CATEGORY_RE = re.compile(r"cession|locaux|lev[ée]e", re.I)
+
+
+def fetch_pepites_annonces(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Petites annonces des startups françaises (Les Pépites Tech) : celles qui cherchent un partenaire technique.
+    La liste est lue une fois par jour ; la page d'une annonce retenue (date, texte complet) une seule fois."""
+    limit = int(src.get("limit", 12))
+    raw = http_get_page(f"{PEPITES_BASE}/annonces", max_age_hours=float(src.get("min_interval_hours", 20)))
+    chunks = raw.split('<a class="an-card"')[1:]
+    if not chunks:
+        raise _page_changed("Les Pépites Tech")
+    need = re.compile(src["include_regex"], re.I) if src.get("include_regex") else PEPITES_NEED_RE
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for ch in chunks:
+        ch = ch.split("</a>", 1)[0]
+        href = re.search(r'href="(/opportunites/([^"/?#]+))"', ch)
+        title = re.search(r"<h3>(.*?)</h3>", ch, re.S)
+        if not href or not title or href.group(2) in seen:
+            continue
+        seen.add(href.group(2))
+
+        def part(pattern: str, ch: str = ch) -> str:
+            m = re.search(pattern, ch, re.S)
+            return clean_html(m.group(1), limit=160) if m else ""
+
+        category = part(r'class="an-tag-cat"[^>]*>(.*?)</span>')
+        excerpt = part(r"</h3>\s*<p>(.*?)</p>")
+        title_txt = clean_html(title.group(1), limit=200)
+        if PEPITES_SKIP_CATEGORY_RE.search(category) or not need.search(f"{title_txt}\n{excerpt}"):
+            continue
+        sector = part(r'class="an-tag-sect"[^>]*>(.*?)</span>')
+        place = part(r'class="an-loc"[^>]*>(.*?)</span>')
+        budget = part(r'class="an-price">(.*?)</div>')
+        if re.search(r"d[ée]finir|^n\.?c\.?$|non pr[ée]cis", budget, re.I):
+            budget = ""  # « À définir » n'est pas un budget : l'écrire ferait croire à une annonce chiffrée
+        url = PEPITES_BASE + href.group(1)
+        published, desc, site = "", excerpt, ""
+        try:
+            page = http_get_page(url, max_age_hours=24 * 14, timeout=20)
+            d = re.search(r'article:published_time"\s+content="([^"]+)"', page)
+            published = parse_dt_iso(d.group(1)) if d else ""
+            full = re.search(r'class="an-dcard an-desc">\s*<h2>.*?</h2>(.*?)</div>', page, re.S)
+            if full:
+                desc = full.group(1)
+            s = re.search(r'class="an-sortant" href="([^"]+)"', page)
+            site = html.unescape(s.group(1)) if s else ""
+        except Exception as e:  # la liste suffit si la page d'une annonce ne répond pas
+            log.debug("Les Pépites Tech %s : %s", href.group(2), e)
+        body = (
+            f"Rubrique : {category or 'Non précisée'}\n"
+            f"Secteur : {sector or 'Non précisé'}\n"
+            f"Lieu : {place or 'Non précisé'}\n"
+            + (f"Budget annoncé : {budget}\n" if budget else "")
+            + (f"Site : {site}\n" if site else "")
+            + f"\n{desc}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=href.group(2),
+                url=url,
+                title=title_txt,
+                body=body,
+                published_at=published,
+                tags=["Les Pépites Tech", category, place],
+                meta={"budget": budget, "site": site},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+FREPUBLIK_URL = "https://www.freelancerepublik.com/freelance"
+REMOTE_PLACE_RE = re.compile(r"t[ée]l[ée]travail|remote|distance", re.I)
+
+
+def fetch_freelancerepublik(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Missions freelance de FreelanceRepublik : métiers du développement web, en télétravail par défaut
+    (presque tout le reste est en présence partielle chez le client, en France)."""
+    limit = int(src.get("limit", 15))
+    remote_only = bool(src.get("remote_only", True))
+    raw = http_get_page(FREPUBLIK_URL, max_age_hours=float(src.get("min_interval_hours", 20)))
+    cards = re.findall(r'<a href="(/missions/([^"/?#]+))" class="jobboard-card[^"]*">(.*?)</a>', raw, re.S)
+    if not cards:
+        raise _page_changed("FreelanceRepublik")
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for path, slug, ch in cards:
+        if slug in seen:
+            continue
+        seen.add(slug)
+
+        def tag(name: str, ch: str = ch) -> str:
+            m = re.search(rf'data-jb="{name}"[^>]*>(.*?)</div>', ch, re.S)
+            return clean_html(m.group(1), limit=80) if m else ""
+
+        title = re.search(r'class="jobboard-card-title">(.*?)</h3>', ch, re.S)
+        if not title:
+            continue
+        title_txt = clean_html(title.group(1), limit=200)
+        mode, place = tag("lieu"), tag("localisation")
+        if remote_only and not REMOTE_PLACE_RE.search(mode):
+            continue
+        excerpt = re.search(r'class="jobboard-card-excerpt">(.*?)</p>', ch, re.S)
+        excerpt_txt = clean_html(excerpt.group(1), limit=600) if excerpt else ""
+        if not (WEB_DEV_ROLE_RE.search(title_txt) or WEB_STRICT_RE.search(f"{title_txt}\n{excerpt_txt}")):
+            continue
+        body = (
+            f"Mode de travail : {mode or 'Non précisé'}\n"
+            f"Lieu : {place or 'Non précisé'}\n"
+            f"Rythme : {tag('contrat') or 'Non précisé'}\n\n{excerpt_txt}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=slug,
+                url="https://www.freelancerepublik.com" + path,
+                title=title_txt,
+                body=body,
+                published_at=_fr_absolute_date(tag("date")),
+                tags=["FreelanceRepublik", mode, place],
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+COLLECTIVE_BASE = "https://www.collective.work"
+_COLLECTIVE_WORK_LABELS = {"REMOTE": "Télétravail", "HYBRID": "Hybride", "ON_SITE": "Sur site"}
+
+
+def fetch_collective(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Offres de Collective.work, lues dans les données que la page embarque : missions freelance de
+    développement web, en télétravail par défaut."""
+    limit = int(src.get("limit", 15))
+    pages = int(src.get("pages", 2))
+    lang = src.get("lang", "fr")
+    remote_only = bool(src.get("remote_only", True))
+    freelance_only = bool(src.get("freelance_only", True))
+    projects: list[dict[str, Any]] = []
+    for page in range(1, pages + 1):
+        url = f"{COLLECTIVE_BASE}/jobs/{lang}" + (f"?page={page}" if page > 1 else "")
+        raw = http_get_page(url, max_age_hours=float(src.get("min_interval_hours", 20)))
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', raw, re.S)
+        found: list[dict[str, Any]] = []
+        if m:
+            try:
+                queries = json.loads(m.group(1))["props"]["pageProps"]["dehydratedState"]["queries"]
+            except (ValueError, KeyError, TypeError):
+                queries = []
+            for q in queries:
+                try:
+                    listing = q["state"]["data"]["results"]["projects"]
+                except (KeyError, TypeError):
+                    continue
+                if isinstance(listing, list):
+                    found = [p for p in listing if isinstance(p, dict)]
+                    break
+        if not found:
+            if page == 1:
+                raise _page_changed("Collective.work")
+            break
+        projects.extend(found)
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for p in projects:
+        slug = str(p.get("slug") or "")
+        if not slug or slug in seen:
+            continue
+        seen.add(slug)
+        contracts = [str(c) for c in (p.get("contractTypes") or [])]
+        work = [str(w) for w in (p.get("workPreferences") or [])]
+        if freelance_only and "FREELANCE" not in contracts:
+            continue
+        if remote_only and "REMOTE" not in work:
+            continue
+        title = str(p.get("name") or "")
+        desc = str(p.get("description") or "")
+        if not (WEB_DEV_ROLE_RE.search(title) or WEB_STRICT_RE.search(f"{title}\n{clean_html(desc, limit=600)}")):
+            continue
+        company = str((p.get("company") or {}).get("name") or "")
+        place = str((p.get("location") or {}).get("fullNameFrench") or (p.get("location") or {}).get("fullNameEnglish") or "")
+        budget = str(p.get("budgetBrief") or "")
+        body = (
+            f"Entreprise : {company or 'Non précisée'}\n"
+            f"Mode de travail : {', '.join(_COLLECTIVE_WORK_LABELS.get(w, w) for w in work) or 'Non précisé'}\n"
+            f"Lieu : {place or 'Non précisé'}\n"
+            + (f"Budget ou TJM indiqué : {budget}\n" if budget else "")
+            + f"\n{desc}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=slug,
+                url=f"{COLLECTIVE_BASE}/jobs/{p.get('language') or lang}/{slug}",
+                title=title,
+                body=body,
+                author=company,
+                published_at=parse_dt_iso(p.get("publishedAt")) if p.get("publishedAt") else "",
+                tags=["Collective.work", company, place],
+                meta={"budget": budget},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
 FETCHERS = {
     "discourse": fetch_discourse,
     "hn_whoishiring": fetch_hn_whoishiring,
@@ -1548,6 +1822,9 @@ FETCHERS = {
     "boamp": fetch_boamp,
     "approch": fetch_approch,
     "404works": fetch_404works,
+    "pepites_annonces": fetch_pepites_annonces,
+    "freelancerepublik": fetch_freelancerepublik,
+    "collective": fetch_collective,
     "simap": fetch_simap,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,

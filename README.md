@@ -40,6 +40,10 @@ La liste des communautés, annuaires et canaux se modifie depuis la page : ajout
 
 Les mots-clés Slack, les recherches Discord, les cinq listes de liens d'« Accès rapides » et les modèles de messages d'approche se modifient depuis leurs pages : bouton « Modifier » sur chaque liste (ajout, modification, suppression, ordre), enregistrement direct pour les mots-clés et les modèles. Les valeurs d'origine restent dans `leadradar/config.py` ; les changements sont enregistrés à part dans `data/channels.json` (`leadradar/channels.py`, page `web/channels.js`), et chaque liste peut revenir à son état d'origine.
 
+## Sources lues dans une page publique
+
+Certaines sources n'ont ni flux ni API : le radar lit alors leur page d'annonces comme un visiteur, avec son identité déclarée, et en extrait les annonces (404Works, Les Pépites Tech, FreelanceRepublik, Collective.work). Pour les trois dernières, la page est gardée en mémoire 20 heures (`http_get_page` dans `leadradar/collectors.py`), donc lue une fois par jour même si la collecte tourne toutes les deux heures. Si une page change de structure, la source passe en erreur dans « Sources & IMAP » au lieu de ne plus rien remonter sans rien dire. Un site qui refuse les robots n'est pas lu.
+
 ## Démarrage rapide
 
 ```powershell
