@@ -307,12 +307,22 @@ def fetch_hn_whoishiring(src: dict[str, Any]) -> list[dict[str, Any]]:
     limit = int(src.get("limit", 40))
     needle = "Freelancer? Seeking freelancer?" if mode == "freelancer" else "Who is hiring?"
     q = urllib.parse.quote(needle)
-    stories_url = f"https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query={q}&hitsPerPage=3"
+    # Le fil « Who is hiring? » est publié par le compte whoishiring. Le fil « Freelancer? Seeking
+    # freelancer? » ne l'est plus depuis fin 2025 (d'autres comptes le postent) : on le cherche sans
+    # filtre d'auteur. Dans les deux cas, la recherche Algolia est floue et mélange les deux fils :
+    # on ne garde que les titres « Ask HN: <needle> », puis le plus récent (le plus commenté si un
+    # même mois a des doublons).
+    tags = "story,author_whoishiring" if mode == "hiring" else "story"
+    stories_url = f"https://hn.algolia.com/api/v1/search_by_date?tags={tags}&query={q}&hitsPerPage=20"
     stories = http_get_json(stories_url, timeout=20).get("hits") or []
+    prefix = f"ask hn: {needle.lower()}"
+    stories = [s for s in stories if (s.get("title") or "").lower().startswith(prefix)]
     if not stories:
         return []
 
-    story = stories[0]
+    month = lambda s: (s.get("title") or "").rsplit("(", 1)[-1]  # « December 2026) »
+    newest = max(stories, key=lambda s: int(s.get("created_at_i") or 0))
+    story = max((s for s in stories if month(s) == month(newest)), key=lambda s: int(s.get("num_comments") or 0))
     story_id = story.get("objectID")
     story_title = story.get("title") or needle
 
@@ -332,7 +342,9 @@ def fetch_hn_whoishiring(src: dict[str, Any]) -> list[dict[str, Any]]:
         first_line = body.splitlines()[0][:180]
         if mode == "freelancer":
             upper_head = body[:180].upper()
-            if "SEEKING WORK" in upper_head and "SEEKING FREELANCER" not in upper_head:
+            # Dans ce fil, chaque message commence par SEEKING WORK (un freelance se présente)
+            # ou SEEKING FREELANCER (un client cherche) : seuls les seconds sont des missions.
+            if "SEEKING FREELANCER" not in upper_head:
                 continue
         if mode == "hiring":
             head_low = first_line.lower()
@@ -1336,6 +1348,24 @@ def _parse_atom_rss_entries(raw: bytes) -> list[dict[str, Any]]:
     return entries
 
 
+# Offre d'emploi compatible avec un freelance à l'étranger : titre de développeur, et travail à
+# distance ou à temps partiel / par projet. Les postes hybrides ou sur place sont écartés.
+FLEX_REMOTE_RE = re.compile(r"remot|teletrabajo|home ?office|a distancia|desde casa", re.I)
+FLEX_ONSITE_RE = re.compile(r"h[ií]brid|presencial", re.I)
+FLEX_PARTTIME_RE = re.compile(
+    r"part[ -]?time|medio tiempo|media jornada|jornada parcial|freelance|por proyecto|honorarios", re.I
+)
+
+
+def _is_flexible_dev_job(title: str, body: str) -> bool:
+    if not DEV_TITLE_RE.search(title):
+        return False
+    text = f"{title}\n{body}"
+    if FLEX_ONSITE_RE.search(text):
+        return False
+    return bool(FLEX_REMOTE_RE.search(text) or FLEX_PARTTIME_RE.search(text))
+
+
 def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
     urls = [u for u in (src.get("urls") or [src.get("url")]) if u]
     url = urls[0]
@@ -1351,7 +1381,9 @@ def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
         except Exception as e:  # un flux en panne ne bloque pas les autres
             last_err = e
             continue
-        for e in feed_entries[: limit * 2]:
+        # « scan_all » : flux non trié par date et très long (ex. Chiletrabajos, ~1 000 annonces) :
+        # on lit tout, puis on garde les plus récentes après filtrage.
+        for e in feed_entries if src.get("scan_all") else feed_entries[: limit * 2]:
             key = e.get("id") or e.get("url")
             if key not in seen:
                 seen.add(key)
@@ -1359,6 +1391,8 @@ def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
     if not entries and last_err is not None:
         raise last_err
     limit = limit * len(urls)
+    if src.get("scan_all"):
+        entries.sort(key=lambda e: parse_dt_iso(e.get("date")) or "", reverse=True)
     items: list[dict[str, Any]] = []
     for e in entries:
         title = e.get("title") or ""
@@ -1374,6 +1408,8 @@ def fetch_rss(src: dict[str, Any]) -> list[dict[str, Any]]:
         ):
             continue
         if kw_filter == "dev_title" and not DEV_TITLE_RE.search(title):
+            continue
+        if kw_filter == "dev_flexible" and not _is_flexible_dev_job(title, clean_html(body, limit=1500)):
             continue
         if kw_filter == "web_strict" and not WEB_STRICT_RE.search(f"{title}\n{clean_html(body, limit=300)}"):
             continue

@@ -315,6 +315,23 @@ DEFAULT_SOURCES = [
         "limit": 25,
         "enabled": True,
     },
+    {
+        "id": "rss-chiletrabajos-informatica",
+        "type": "rss",
+        "name": "Chiletrabajos · Informática (remoto, por proyecto, part time)",
+        "url": "https://www.chiletrabajos.cl/rss/informatica",
+        # Flux d'environ 1 000 annonces sans ordre de date : on lit tout et on ne garde que les postes
+        # de développeur en remote, à temps partiel ou par projet (les postes hybrides ou sur place sont exclus)
+        "scan_all": True,
+        "keyword_filter": "dev_flexible",
+        "max_age_days": 30,
+        "lang": "es",
+        "group": "hispanophone",
+        "default_category": "freelance",
+        "limit": 25,
+        "enabled": True,
+        "rev": 1,
+    },
     # --- Francophone (FR) ---
     {
         "id": "rss-developpez-annonces",
