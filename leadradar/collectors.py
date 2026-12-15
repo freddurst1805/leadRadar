@@ -1038,6 +1038,13 @@ TED_SEARCH_URL = "https://api.ted.europa.eu/v3/notices/search"
 # connectivité (fibre, Wi-Fi, transit IP).
 TED_WEB_CPV = ("72413000", "72415000", "72416000", "72420000", "72421000", "72422000", "72212224")
 TED_COUNTRY_LABELS = {"LUX": "Luxembourg", "BEL": "Belgique", "FRA": "France", "CHE": "Suisse"}
+TED_PROCEDURE_LABELS = {
+    "open": "ouverte",
+    "restricted": "restreinte (candidature d'abord, offre sur invitation)",
+    "neg-w-call": "négociée avec mise en concurrence (candidature d'abord, offre sur invitation)",
+    "comp-dial": "dialogue compétitif (candidature d'abord)",
+    "innovation": "partenariat d'innovation (candidature d'abord)",
+}
 # Plus strict que SIMAP_WEB_TITLE_RE : le code 72416000 (applications en ligne) fait remonter de gros marchés
 # informatiques où seul le mot « application » évoque le logiciel (ex. AI Gigafactories)
 TED_WEB_RE = re.compile(
@@ -1073,7 +1080,8 @@ def fetch_ted(src: dict[str, Any]) -> list[dict[str, Any]]:
         ),
         "fields": [
             "publication-number", "title-proc", "description-proc", "buyer-name", "buyer-city", "buyer-country",
-            "publication-date", "deadline-receipt-tender-date-lot", "official-language", "notice-type",
+            "publication-date", "deadline-receipt-tender-date-lot", "deadline-receipt-request", "procedure-type",
+            "official-language", "notice-type",
         ],
         "page": 1,
         "limit": 100,
@@ -1095,9 +1103,14 @@ def fetch_ted(src: dict[str, Any]) -> list[dict[str, Any]]:
         official = {str(lang).upper() for lang in n.get("official-language") or []}
         if official and not official & languages:
             continue
-        deadlines = sorted(str(d)[:10] for d in n.get("deadline-receipt-tender-date-lot") or [] if d)
-        if deadlines and deadlines[-1] < today:
+        # Procédure restreinte ou négociée : l'avis ne donne que la date des candidatures, l'offre vient ensuite sur
+        # invitation. Cette date passée, l'appel est fermé aux nouveaux venus.
+        requests = sorted(str(d)[:10] for d in n.get("deadline-receipt-request") or [] if d)
+        tenders = sorted(str(d)[:10] for d in n.get("deadline-receipt-tender-date-lot") or [] if d)
+        deadline = requests[-1] if requests else (tenders[-1] if tenders else "")
+        if deadline and deadline < today:
             continue
+        procedure = TED_PROCEDURE_LABELS.get(str(n.get("procedure-type") or ""), "")
         title = _ted_text(n.get("title-proc"))
         description = _ted_text(n.get("description-proc"))
         if not TED_WEB_RE.search(f"{title} {description}"):
@@ -1113,7 +1126,10 @@ def fetch_ted(src: dict[str, Any]) -> list[dict[str, Any]]:
             f"Acheteur public : {buyer}" + (f" ({city})" if city else "") + "\n"
             f"Pays : {country}\n"
             f"{kind} · TED n° {number} · Langue : {', '.join(sorted(official)) or 'non précisée'}\n"
-            f"Publication : {published or 'non précisée'} · Date limite : {deadlines[-1] if deadlines else 'non précisée'}\n\n"
+            + (f"Procédure : {procedure}\n" if procedure else "")
+            + f"Publication : {published or 'non précisée'} · "
+            + (f"Date limite des candidatures : {deadline}" if requests else f"Date limite : {deadline or 'non précisée'}")
+            + "\n\n"
             f"Objet du marché : {title}\n{description}"
         )
         items.append(
@@ -1126,7 +1142,7 @@ def fetch_ted(src: dict[str, Any]) -> list[dict[str, Any]]:
                 author=buyer,
                 published_at=f"{published}T00:00:00Z" if published else "",
                 tags=["TED", "Appel d'offres", *(str(c)[:2] for c in n.get("buyer-country") or [])],
-                meta={"deadline": deadlines[-1] if deadlines else "", "languages": sorted(official)},
+                meta={"deadline": deadline, "languages": sorted(official)},
             )
         )
         if len(items) >= limit:
