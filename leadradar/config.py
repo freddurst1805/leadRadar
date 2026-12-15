@@ -636,6 +636,20 @@ DEFAULT_SOURCES = [
         "limit": 25,
         "enabled": True,
     },
+    # --- Québec ---
+    {
+        # Données ouvertes du SEAO : un fichier par semaine, publié le lundi (pas de flux quotidien)
+        "id": "seao-web-qc",
+        "type": "seao",
+        "name": "SEAO · Appels d'offres web du Québec (QC)",
+        "weeks": 5,
+        "min_interval_hours": 12,
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
     {
         "id": "swissdevjobs-remote",
         "type": "swissdevjobs",

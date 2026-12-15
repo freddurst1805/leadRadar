@@ -1281,6 +1281,144 @@ def fetch_bosa(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+# --------------------------------------------------------------------------- SEAO (Québec)
+SEAO_PACKAGE_URL = (
+    "https://www.donneesquebec.ca/recherche/api/3/action/package_show?id=systeme-electronique-dappel-doffres-seao"
+)
+# Comme TED_WEB_RE, sans « cms » (au Québec, souvent une clinique médicale spécialisée)
+SEAO_WEB_RE = re.compile(
+    r"(\bweb|sites? (?:internet|web)|internet|wordpress|drupal|typo3|joomla|liferay|portail|portal|e-?commerce|"
+    r"boutique en ligne|transactionnel en ligne|intranet|extranet|\bseo\b|r[ée]f[ée]rencement|en ligne|"
+    r"\.(?:ca|com|org|quebec)\b)",
+    re.I,
+)
+# Connectivité et diffusion vidéo : « internet » ou « web » sans site à faire
+SEAO_EXCLUDE_RE = re.compile(r"(acc[eè]s (?:[àa] )?internet|internet (?:haute vitesse|secondaire)|webdiffusion|fibre)", re.I)
+# Fichiers hebdomadaires déjà lus : un fichier publié ne change plus. url → (avis web, mises à jour par ocid)
+_SEAO_FILE_CACHE: dict[str, tuple[list[dict[str, Any]], dict[str, tuple[str, str, str]]]] = {}
+
+
+def _seao_read_week(url: str) -> tuple[list[dict[str, Any]], dict[str, tuple[str, str, str]]]:
+    """Un fichier hebdo OCDS (~20 Mo) → avis de services web publiés cette semaine, et pour chaque appel d'offres
+    touché (avis, addenda, annulation) sa dernière date limite et son statut."""
+    if url in _SEAO_FILE_CACHE:
+        return _SEAO_FILE_CACHE[url]
+    data = json.loads(http_get(url, headers=PAGE_HEADERS, timeout=120))
+    notices: list[dict[str, Any]] = []
+    updates: dict[str, tuple[str, str, str]] = {}
+    for rel in data.get("releases") or []:
+        tags = rel.get("tag") or []
+        tender = rel.get("tender") or {}
+        ocid = str(rel.get("ocid") or "")
+        if not ocid or not any(t.startswith("tender") for t in tags):
+            continue
+        raw_end = (tender.get("tenderPeriod") or {}).get("endDate")
+        end = parse_dt_iso(raw_end) if raw_end else ""
+        status = "cancelled" if "tenderCancellation" in tags else str(tender.get("status") or "")
+        date = str(rel.get("date") or "")
+        if ocid not in updates or date >= updates[ocid][0]:
+            updates[ocid] = (date, end, status)
+        if "tender" not in tags or tender.get("mainProcurementCategory") != "services":
+            continue
+        items = tender.get("items") or []
+        classes = [i.get("classification") or {} for i in items]
+        text = " ".join([str(tender.get("title") or ""), str(tender.get("description") or "")]
+                        + [str(c.get("description") or "") for c in classes])
+        if not SEAO_WEB_RE.search(text) or SEAO_EXCLUDE_RE.search(text):
+            continue
+        if any(str(c.get("id") or "").startswith("83") for c in classes):  # télécoms et services publics
+            continue
+        buyer = rel.get("buyer") or tender.get("procuringEntity") or {}
+        party = next((p for p in rel.get("parties") or [] if "buyer" in (p.get("roles") or [])), {})
+        docs = [d.get("url") for d in tender.get("documents") or [] if d.get("url")]
+        notices.append({
+            "ocid": ocid,
+            "number": str(tender.get("id") or ""),
+            "title": str(tender.get("title") or ""),
+            "description": str(tender.get("description") or ""),
+            "buyer": str(buyer.get("name") or "Acheteur public"),
+            "city": str((party.get("address") or {}).get("locality") or ""),
+            "municipal": str((party.get("details") or {}).get("municipal") or "") == "1",
+            "published": parse_dt_iso(rel.get("date")),
+            "deadline": end,
+            "method": str(tender.get("procurementMethodDetails") or ""),
+            "unspsc": [f"{c.get('id')} {c.get('description') or ''}".strip() for c in classes if c.get("id")],
+            "url": docs[0] if docs else "https://seao.gouv.qc.ca/",
+        })
+    if len(_SEAO_FILE_CACHE) > 12:
+        _SEAO_FILE_CACHE.clear()
+    _SEAO_FILE_CACHE[url] = (notices, updates)
+    return notices, updates
+
+
+def fetch_seao(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres web du Québec (SEAO), via les données ouvertes de Données Québec.
+
+    Le SEAO publie chaque lundi un fichier OCDS de la semaine écoulée (pas de flux quotidien) : on lit les
+    `weeks` dernières semaines et on garde les avis de services web dont la date limite n'est pas passée,
+    en tenant compte des reports et des annulations publiés ensuite."""
+    limit = int(src.get("limit", 25))
+    weeks = int(src.get("weeks", 5))
+    package = json.loads(http_get_page(SEAO_PACKAGE_URL, max_age_hours=float(src.get("min_interval_hours", 12))))
+    resources = (package.get("result") or {}).get("resources") or []
+    weekly = sorted(
+        (r for r in resources if str(r.get("name") or "").startswith("hebdo_") and r.get("url")),
+        key=lambda r: str(r.get("name")),
+        reverse=True,
+    )[:weeks]
+    if not weekly:
+        raise _page_changed("donneesquebec.ca (SEAO)")
+    notices: dict[str, dict[str, Any]] = {}
+    latest: dict[str, tuple[str, str, str]] = {}
+    last_err: Exception | None = None
+    read = 0
+    for res in weekly:
+        try:
+            week_notices, updates = _seao_read_week(str(res["url"]))
+        except Exception as e:  # une semaine illisible ne doit pas bloquer les autres
+            last_err = e
+            continue
+        read += 1
+        for n in week_notices:
+            notices.setdefault(n["ocid"], n)
+        for ocid, upd in updates.items():
+            if ocid not in latest or upd[0] >= latest[ocid][0]:
+                latest[ocid] = upd
+    if not read and last_err is not None:
+        raise last_err
+    now_iso = utcnow_iso()
+    items: list[dict[str, Any]] = []
+    for n in sorted(notices.values(), key=lambda n: n["published"], reverse=True):
+        _, deadline, status = latest.get(n["ocid"], ("", n["deadline"], "active"))
+        if status in ("cancelled", "unsuccessful", "complete") or not deadline or deadline < now_iso:
+            continue
+        body = (
+            f"Acheteur public : {n['buyer']}" + (f" ({n['city']})" if n["city"] else "") + "\n"
+            f"Pays : Canada (Québec){' · organisme municipal' if n['municipal'] else ''}\n"
+            f"Numéro : {n['number']} · {n['method'] or 'Avis d’appel d’offres'}\n"
+            f"Publication : {n['published'][:10]} · Date limite : {deadline[:10]}\n"
+            + (f"Catégorie UNSPSC : {', '.join(n['unspsc'])}\n" if n["unspsc"] else "")
+            + f"\nObjet du marché : {n['title']}"
+            + (f"\n{n['description']}" if n["description"] else "")
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=n["ocid"],
+                url=n["url"],
+                title=f"[SEAO] {n['title'][:240]}",
+                body=body,
+                author=n["buyer"],
+                published_at=n["published"],
+                tags=["SEAO", "Appel d'offres", "QC"],
+                meta={"deadline": deadline[:10], "number": n["number"], "ocid": n["ocid"]},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
 def fetch_swissdevjobs(src: dict[str, Any]) -> list[dict[str, Any]]:
     """Offres tech en Suisse (swissdevjobs.ch, flux public) : uniquement les postes en télétravail."""
     limit = int(src.get("limit", 25))
@@ -2616,6 +2754,7 @@ FETCHERS = {
     "atexo": fetch_atexo,
     "ted": fetch_ted,
     "bosa": fetch_bosa,
+    "seao": fetch_seao,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,
     "github_bounties": fetch_github_bounties,
