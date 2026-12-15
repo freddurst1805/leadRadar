@@ -106,8 +106,15 @@ WEB_STACK_SKILL_RE = re.compile(
 # Titre d'offre réellement orienté développement (pour les gros tableaux d'offres génériques)
 DEV_TITLE_RE = re.compile(
     r"(developer|d[ée]veloppeu|entwickler|desarrollador|desenvolvedor|programmer|webmaster|"
-    r"(software|front[ -]?end|back[ -]?end|full[ -]?stack|web|wordpress|php|javascript|react|platform|seo|"
+    # « programador » seul attrape aussi les métiers de la mine et de l'industrie (« operador programador »)
+    r"programador(?:a|/a|\(a\))?\s+(?:web|full|front|back|php|javascript|react|node|python|wordpress|de software|"
+    r"de sistemas|junior|j[úu]nior|senior|s[êe]nior|semi|pleno)|"
+    r"ingeniero de software|engenheir[oa]\(?a?\)? de software|ing[ée]nieur (?:logiciel|d[ée]veloppement|"
+    r"full[ -]?stack|front[ -]?end|back[ -]?end)|"
+    r"(software|front[ -]?end|back[ -]?end|full[ -]?stack|web|wordpress|php|javascript|typescript|react|"
+    r"react native|next\.?js|vue(?:\.?js)?|node(?:\.?js)?|python|mobile|ai|llm|platform|seo|"
     r"(?:web|application) security|performance) engineer|technical seo|seo (?:technique|consultant|specialist|expert)|"
+    r"\breact\b|next\.?js|vue\.?js|typescript|node\.?js|"
     r"consultant seo|expert seo|sp[ée]cialiste seo|r[ée]f[ée]renceu|performance web|web performance|"
     r"s[ée]curit[ée] web|web security|"
     r"wordpress|woocommerce|shopify|drupal|php|laravel|symfony|full[ -]?stack|front[ -]?end|back[ -]?end)",
@@ -2522,6 +2529,63 @@ def fetch_programathor(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+ARC_BASE = "https://arc.dev"
+ARC_NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+
+
+def fetch_arc(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Missions freelance « Arc Exclusive » d'Arc.dev. La page publique les embarque toutes (une trentaine, sans
+    pagination) en JSON dans __NEXT_DATA__. On écarte les missions réservées à des pays où le freelance ne vit pas
+    (`countries`) et les métiers hors développement (`roles`)."""
+    raw = http_get_page(src.get("url") or f"{ARC_BASE}/remote-jobs?jobTypes=freelance", max_age_hours=float(src.get("min_interval_hours", 6)))
+    m = ARC_NEXT_DATA_RE.search(raw)
+    try:
+        jobs = json.loads(m.group(1))["props"]["pageProps"]["arcJobs"] if m else None
+    except (ValueError, KeyError, TypeError):
+        jobs = None
+    if not jobs:
+        raise _page_changed("Arc.dev")
+    countries = {c.upper() for c in src.get("countries", ["CL", "BR"])}
+    roles = set(src.get("roles", ["engineering", "marketing"]))
+    items: list[dict[str, Any]] = []
+    for j in jobs[: int(src.get("limit", 40))]:
+        key, slug, title = j.get("randomKey"), j.get("urlString"), j.get("title") or ""
+        if not key or not slug or not title:
+            continue
+        required = j.get("requiredCountries") or []
+        if required and countries and not countries & set(required):
+            continue
+        if roles and j.get("jobRole") not in roles:
+            continue
+        skills = [c.get("name", "") for c in j.get("categories") or [] if c.get("name")]
+        lo, hi = j.get("minHourlyRate"), j.get("maxHourlyRate")
+        lines = [f"Mission freelance (contrat) Arc.dev, niveau {j.get('experienceLevel') or '?'}."]
+        if lo or hi:
+            lines.append(f"Taux : {lo or '?'}–{hi or '?'} USD/h")
+        open_to = [c for c in sorted(countries) if c in required]
+        lines.append("Pays : " + (f"{len(required)} pays, dont {', '.join(open_to)}" if required else "monde entier"))
+        tz = j.get("timeZone")
+        if tz and tz != "no-preference":
+            lines.append(f"Fuseau : {tz}" + (f", {j['overlapHours']} h de chevauchement" if j.get("overlapHours") else ""))
+        if skills:
+            lines.append("Technologies : " + ", ".join(skills))
+        posted = j.get("postedAt")
+        items.append(
+            build_lead(
+                src,
+                external_key=key,
+                url=f"{ARC_BASE}/remote-jobs/details/{slug}-{key}",
+                title=title,
+                body="\n".join(lines),
+                author="Arc Exclusive",
+                published_at=datetime.fromtimestamp(posted, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if posted else "",
+                tags=["Arc.dev", *skills[:5]],
+                meta={"min_rate_usd_h": lo, "max_rate_usd_h": hi, "countries": required},
+            )
+        )
+    return items
+
+
 FETCHERS = {
     "discourse": fetch_discourse,
     "hn_whoishiring": fetch_hn_whoishiring,
@@ -2543,6 +2607,7 @@ FETCHERS = {
     "hellowork": fetch_hellowork,
     "computrabajo": fetch_computrabajo,
     "programathor": fetch_programathor,
+    "arc": fetch_arc,
     "simap": fetch_simap,
     "atexo": fetch_atexo,
     "ted": fetch_ted,

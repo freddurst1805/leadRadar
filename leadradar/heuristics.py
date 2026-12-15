@@ -90,7 +90,18 @@ PAIN_PATTERNS: list[tuple[re.Pattern, int, str, str]] = [
         re.I,
     ), 2, "web_project", "Sécurité site web"),
     # Stack web classique
-    (re.compile(r"\b(php|laravel|symfony|react|next\.?js|vue\.?js|node\.?js|typescript|full[- ]?stack)\b", re.I), 1, "web_project", "Stack web"),
+    (re.compile(
+        r"\b(php|laravel|filament|symfony|javascript|typescript|react|next\.?js|vue\.?js|nuxt|node\.?js|python|"
+        r"tailwind|prisma|vite|capacitor|full[- ]?stack|front[- ]?end|back[- ]?end)\b",
+        re.I,
+    ), 1, "web_project", "Stack web"),
+    # Poste ou mission front-end / full-stack sur la stack JS (aussi dans le métier, même long ou à plein temps)
+    (re.compile(
+        r"\b(front[- ]?end|full[- ]?stack)\b.{0,40}\b(react|next\.?js|typescript|vue(?:\.?js)?)\b|"
+        r"\b(react|next\.?js|typescript|vue\.?js)\b.{0,25}\b(developer|engineer|d[ée]veloppeu\w*|desarrollador\w*|"
+        r"desenvolvedor\w*|programador\w*)",
+        re.I,
+    ), 1, "freelance", "Front-end React / TS"),
     (re.compile(r"\b(bubble\.io|bubble app|saas mvp|mvp to prod)\b", re.I), 1, "freelance", "Produit / MVP"),
     (re.compile(r"\b(stuck|can't figure out|help me fix|broken|error 500|cors error|deploy failed|bloqué|travado|atascado)\b", re.I), 1, "ai_rescue", "Blocage technique"),
 ]
@@ -105,6 +116,10 @@ NEGATIVE_PATTERNS: list[tuple[re.Pattern, int, str]] = [
                 r"r[ée]dacteur web|copywriter|content writer|google ads|paid ads|growth marketing|\bsem\b|"
                 r"tr[áa]fego pago|social media manager)\b", re.I), -3, "Marketing pur"),
     (re.compile(r"\b(homework|bootcamp|first job|junior resume|cv review|leet ?code|interview prep|unpaid|equity only|rev[- ]?share only)\b", re.I), -4, "Non-payé / Étudiant / CV"),
+    # Présence sur site exigée : le développeur vit en Amérique du Sud et ne travaille qu'à distance
+    (re.compile(r"(t[ée]l[ée]travail partiel|travail hybride|\bhybrid (?:work|role|position|schedule)|\(hybrid\)|"
+                r"\bpresencial\b|\bpr[ée]sentiel\b|\bon[- ]site (?:\d|days?|role|position|presence))", re.I),
+     -3, "Présence sur site"),
 ]
 
 

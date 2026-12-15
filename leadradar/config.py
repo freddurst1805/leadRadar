@@ -18,10 +18,16 @@ DEFAULT_PROFILE = (
     "Développeur web senior full-stack indépendant. "
     "Spécialité n°1 : WordPress / WooCommerce (création, refonte, migration, thèmes et plugins sur mesure, "
     "multilingue WPML, performance, sécurité, maintenance). "
-    "Stack : PHP/Laravel/Symfony, JavaScript/TypeScript, Node.js, React/Next.js, Vue, Python, "
-    "SQL (MySQL, PostgreSQL/Supabase), Shopify, APIs, intégrations IA/LLM. "
+    "Stack : front-end JavaScript/TypeScript, React (Next.js, Vite, React Query, Zustand), Vue, Tailwind ; "
+    "back-end PHP 8 (Laravel, Filament, Symfony), Node.js (Express, WebSocket/Socket.io, Prisma), Python ; "
+    "bases MySQL, PostgreSQL, SQLite ; WordPress/WooCommerce/WPML, Shopify, Joomla (reprise, migration) ; "
+    "applis mobiles et de bureau (Capacitor, Electron) ; APIs REST, webhooks, Stripe, n8n/Make ; "
+    "IA (LLM, RAG, agents, modèles locaux) ; tests et mise en production (Playwright, Vitest/Jest, CI/CD, Cloudflare). "
+    "Le front-end React/TypeScript (interfaces, tableaux de bord, back-offices) et le back-end Node/Python font "
+    "partie du métier au même titre que WordPress. "
     "Je parle couramment 4 langues : français (FR), anglais (EN), espagnol (ES) et portugais (PT). "
-    "En télétravail, disponible à temps partiel (freelance, régie ou forfait).\n"
+    "En télétravail, environ 20 h par semaine en général ; les missions longues de prestataire (freelance, "
+    "contractor, régie ou forfait), même à temps plein, conviennent aussi. Seul le CDI salarié est exclu.\n"
     "Marchés prioritaires (meilleure rémunération) : France (outre-mer compris), Suisse, Chili, Belgique, Québec, Monaco, Luxembourg. Aussi : reste de "
     "l'Europe et de l'Amérique du Nord, LATAM et Brésil.\n"
     "Clients cibles : PME/TPE, e-commerçants, professions libérales, agences web (marque blanche), "
@@ -37,9 +43,11 @@ DEFAULT_PROFILE = (
     "2. Applications web sur mesure (back-offices, ERP, APIs) et intégrations (paiements, CRM, comptabilité, "
     "n8n/Make, IA).\n"
     "3. Sauvetage & mise en production d'apps générées par IA / No-Code (Lovable, Cursor, Bolt, Replit, Bubble) : "
-    "sécurité, RLS Supabase, authentification, paiements Stripe, performance.\n"
+    "sécurité, authentification, paiements Stripe, performance.\n"
     "4. Audit technique, reprise de code legacy, refactoring, migrations et scalabilité.\n"
-    "5. Renfort senior en marque blanche pour agences web / Tech Lead à temps partiel."
+    "5. Renfort senior en marque blanche pour agences web / Tech Lead à temps partiel.\n"
+    "6. Missions longues de développeur front-end React/TypeScript ou full-stack en prestataire, "
+    "pour une entreprise ou via une plateforme (Arc, Timofi…)."
 )
 
 DEFAULT_OFFERS = [
@@ -68,7 +76,7 @@ DEFAULT_OFFERS = [
         "name": "Audit & Sauvetage App IA / No-Code (Forfait 2-3 jours)",
         "category": "ai_rescue",
         "pitch": (
-            "Audit complet sécurité/architecture (RLS Supabase, clés API, auth, Stripe, perf) "
+            "Audit complet sécurité/architecture (clés API, droits d'accès, auth, Stripe, perf) "
             "avec plan d'action priorisé et correction des blocages critiques sans tout réécrire."
         ),
     },
@@ -97,6 +105,15 @@ DEFAULT_OFFERS = [
         "pitch": (
             "Intervention rapide en renfort senior (FR/EN/ES/PT) pour débloquer un projet client, "
             "encadrer une équipe ou fiabiliser un livrable complexe."
+        ),
+    },
+    {
+        "id": "frontend_fullstack",
+        "name": "Développeur front-end React/TypeScript ou full-stack en mission longue",
+        "category": "freelance",
+        "pitch": (
+            "Mission de prestataire, même longue ou à temps plein : interfaces et tableaux de bord en React, "
+            "Next.js et TypeScript, back-ends Node, PHP ou Python, applis mobiles Capacitor, au sein de l'équipe du client."
         ),
     },
 ]
@@ -437,11 +454,12 @@ DEFAULT_SOURCES = [
     {
         "id": "himalayas-wordpress",
         "type": "himalayas",
-        "name": "Himalayas · Web & WordPress en télétravail (ouverts CL/BR/FR/CH)",
-        "rev": 1,
+        "name": "Himalayas · Web, WordPress & React en télétravail (ouverts CL/BR/FR/CH)",
+        "rev": 2,
         "queries": [
             "wordpress", "woocommerce", "shopify", "php", "laravel", "drupal",
             "web developer", "frontend developer", "full stack developer",
+            "react", "typescript", "next.js", "node.js",
         ],
         "eligible_countries": ["Chile", "Brazil", "France", "Switzerland"],
         "lang": "en",
@@ -547,8 +565,12 @@ DEFAULT_SOURCES = [
         "id": "jobsch-web",
         "type": "jobsch",
         "name": "jobs.ch & jobup.ch · Postes développement web (CH)",
+        "rev": 1,
         "hosts": ["www.jobs.ch", "www.jobup.ch"],
-        "queries": ["développeur web", "webentwickler", "wordpress", "drupal", "typo3", "php", "frontend", "full stack"],
+        "queries": [
+            "développeur web", "webentwickler", "wordpress", "drupal", "typo3", "php", "frontend", "full stack",
+            "react", "typescript",
+        ],
         "max_age_days": 45,
         "lang": "fr",
         "group": "suisse",
@@ -585,10 +607,13 @@ DEFAULT_SOURCES = [
         "enabled": True,
     },
     {
+        # L'identifiant garde « be » pour ne pas créer une seconde source : la Belgique est passée à
+        # publicprocurement.be (bosa-web-be), qui publie aussi les avis belges envoyés à TED.
         "id": "ted-eu-web-lu-be",
         "type": "ted",
-        "name": "TED · Appels d'offres européens web au Luxembourg et en Belgique (avis en FR/EN)",
-        "countries": ["LUX", "BEL"],
+        "rev": 1,
+        "name": "TED · Appels d'offres européens web au Luxembourg (avis en FR/EN)",
+        "countries": ["LUX"],
         "languages": ["FRA", "ENG"],
         "max_age_days": 45,
         "lang": "fr",
@@ -625,8 +650,12 @@ DEFAULT_SOURCES = [
     {
         "id": "getonbrd-web-cl",
         "type": "getonbrd",
-        "name": "Get on Brd · WordPress, PHP & web (Chili + télétravail)",
-        "queries": ["wordpress", "php", "laravel", "drupal", "desarrollador web", "frontend", "full stack", "javascript"],
+        "name": "Get on Brd · WordPress, PHP, React & web (Chili + télétravail)",
+        "rev": 1,
+        "queries": [
+            "wordpress", "php", "laravel", "drupal", "desarrollador web", "frontend", "full stack", "javascript",
+            "react", "typescript", "node", "python",
+        ],
         "countries": ["Chile"],
         "max_age_days": 60,
         "lang": "es",
@@ -922,12 +951,13 @@ DEFAULT_SOURCES = [
     {
         "id": "francetravail-web-fr",
         "type": "francetravail",
-        "rev": 1,
+        "rev": 2,
         "name": "France Travail · WordPress, SEO technique et missions freelance web (+ offres Indeed, Hellowork…)",
         "searches": [
             "motsCles=wordpress&tri=1",
             "motsCles=d%C3%A9veloppeur+web&typeContrat=LIB&tri=1",
             "motsCles=seo+technique&tri=1",
+            "motsCles=react&typeContrat=LIB&tri=1",
         ],
         "exclude_regex": r"(alternan|apprenti|\bstage|stagiaire|formateur|formatrice|enseignant)",
         "max_age_days": 30,
@@ -941,12 +971,13 @@ DEFAULT_SOURCES = [
     {
         "id": "hellowork-web-fr",
         "type": "hellowork",
-        "rev": 1,
+        "rev": 2,
         "name": "Hellowork · WordPress, SEO technique et freelance web (FR)",
         "searches": [
             "k=wordpress&d=w",
             "k=d%C3%A9veloppeur+web&c=Freelance&c=Independant&d=m",
             "k=seo+technique&d=w",
+            "k=react&c=Freelance&c=Independant&d=m",
         ],
         "exclude_contracts": ["Alternance", "Stage"],
         "exclude_regex": r"(alternan|apprenti|\bstage|stagiaire|formateur|formatrice|^formation\b)",
@@ -960,13 +991,15 @@ DEFAULT_SOURCES = [
     {
         "id": "computrabajo-web-cl",
         "type": "computrabajo",
-        "rev": 1,
+        "rev": 2,
         "name": "Computrabajo Chile · Desarrollo web, WordPress y SEO (7 últimos días)",
         "searches": [
             "trabajo-de-desarrollador-web?pubdate=7",
             "trabajo-de-wordpress?pubdate=7",
             "trabajo-de-programador-web?pubdate=7",
             "trabajo-de-seo?pubdate=7",
+            "trabajo-de-react?pubdate=7",
+            "trabajo-de-desarrollador-frontend?pubdate=7",
         ],
         "max_age_days": 14,
         "min_interval_hours": 6,
@@ -979,15 +1012,35 @@ DEFAULT_SOURCES = [
     {
         "id": "programathor-web-br",
         "type": "programathor",
-        "rev": 1,
+        "rev": 2,
         "name": "ProgramaThor · Vagas WordPress, PHP, front-end e SEO (PT, Brésil)",
         "pages": 3,
-        "match_regex": r"(wordpress|woocommerce|\bphp\b|laravel|shopify|\bseo\b|front[ -]?end|\bweb\b|freela)",
+        "match_regex": (
+            r"(wordpress|woocommerce|\bphp\b|laravel|shopify|\bseo\b|front[ -]?end|back[ -]?end|full[ -]?stack|"
+            r"\breact\b|next\.?js|vue|typescript|javascript|node|python|\bweb\b|freela)"
+        ),
         "min_interval_hours": 6,
         "lang": "pt",
         "group": "lusophone",
         "default_category": "freelance",
         "limit": 30,
+        "enabled": True,
+    },
+    {
+        "id": "arc-freelance-en",
+        "type": "arc",
+        "rev": 1,
+        "name": "Arc.dev · Missions freelance « Arc Exclusive » ouvertes au Chili ou au Brésil (EN)",
+        "countries": ["CL", "BR"],
+        "roles": ["engineering", "marketing"],
+        # Métiers que le profil ne couvre pas : finance quantitative, natif Apple, jeux, ColdFusion, data science
+        "exclude_regex": r"(\bquant\b|\bios\b|swift|coldfusion|unity|c\+\+|data (scientist|analyst)|analytics|audio ml|\bgis\b)",
+        "max_age_days": 60,
+        "min_interval_hours": 6,
+        "lang": "en",
+        "group": "international",
+        "default_category": "freelance",
+        "limit": 40,
         "enabled": True,
     },
     {
