@@ -670,6 +670,35 @@ DEFAULT_SOURCES = [
         "limit": 25,
         "enabled": True,
     },
+    # --- Organisations internationales (dépôt par e-mail, sans signature électronique qualifiée) ---
+    {
+        # Union postale universelle (Berne) : une vingtaine d'appels par an, rarement du web
+        "id": "upu-procurement-web",
+        "type": "upu",
+        "rev": 1,
+        "name": "UPU · Appels d'offres web de l'Union postale universelle (Berne)",
+        "min_interval_hours": 12,
+        "silent_after_days": 365,
+        "lang": "en",
+        "group": "suisse",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        # EIT Food (UE) : quelques appels d'offres par an, dont parfois la maintenance de ses sites
+        "id": "eitfood-procurement-web",
+        "type": "eitfood",
+        "rev": 1,
+        "name": "EIT Food · Appels d'offres web (UE)",
+        "min_interval_hours": 12,
+        "silent_after_days": 365,
+        "lang": "en",
+        "group": "international",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
     {
         "id": "swissdevjobs-remote",
         "type": "swissdevjobs",

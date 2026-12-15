@@ -1524,6 +1524,158 @@ def fetch_journal_monaco(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+# --------------------------------------------------------------------------- Organisations internationales
+# L'UPU (Berne) et EIT Food (UE) publient leurs appels d'offres sur leur propre site. On y répond par e-mail, sans
+# signature électronique qualifiée (eIDAS), ce qui ouvre ces marchés à une agence suisse comme à un freelance.
+INTL_WEB_RE = re.compile(
+    r"(\bweb|wordpress|drupal|typo3|craft ?cms|\bcms\b|content management|portal|e-?commerce|online platform|"
+    r"digital platform|intranet|extranet|\bseo\b|search engine|digital support)",
+    re.I,
+)
+_EN_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_EN_DATE_RE = re.compile(
+    r"\b(?:(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(20\d{2})|([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(20\d{2}))\b"
+)
+
+
+def _en_date(txt: str) -> str:
+    """« 2 February 2027 » ou « December 30, 2026 » → AAAA-MM-JJ (première date reconnue) ; vide sinon."""
+    for m in _EN_DATE_RE.finditer(txt or ""):
+        day, name, year = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(5), m.group(4), m.group(6))
+        month = next((i + 1 for i, prefix in enumerate(_EN_MONTHS) if name.lower().startswith(prefix)), 0)
+        try:
+            return datetime(int(year), month, int(day)).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return ""
+
+
+UPU_BASE = "https://www.upu.int"
+UPU_PROCUREMENT_URL = UPU_BASE + "/en/Universal-Postal-Union/Procurement"
+UPU_CARD_RE = re.compile(
+    r'<h4 class="card-title">\s*<a href="(/en/Universal-Postal-Union/Procurement/[^"]+)"[^>]*>([^<]+)</a>\s*</h4>'
+    r'\s*<p class="card-text">(.*?)</p>',
+    re.S,
+)
+
+
+def fetch_upu(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres de l'Union postale universelle (Berne) : une vingtaine par an, rarement du web.
+
+    Les marchés de plus de 50 000 CHF doivent aussi paraître sur simap.ch, mais la refonte du site upu.int
+    (RFP-2026-023) n'y figurait pas en décembre 2026 : d'où cette source."""
+    limit = int(src.get("limit", 25))
+    raw = http_get_page(UPU_PROCUREMENT_URL, max_age_hours=float(src.get("min_interval_hours", 12)))
+    cards = UPU_CARD_RE.findall(raw)
+    if not cards:
+        if "Current calls for tenders" in raw:  # aucun appel en cours : normal
+            return []
+        raise _page_changed("upu.int")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    items: list[dict[str, Any]] = []
+    for path, ref, card in cards:
+        text = clean_html(card, 1500)
+        subject, _, rest = text.partition("The deadline")
+        # « DACAB - Design, build… » : le sigle du service acheteur précède l'objet
+        subject = re.sub(r"^[A-Z]{2,8}\s*[-–]\s*", "", WS_RE.sub(" ", subject).strip())
+        if not INTL_WEB_RE.search(subject):
+            continue
+        deadline = _en_date(rest)
+        if deadline and deadline < today:
+            continue
+        url = UPU_BASE + path
+        summary = ""
+        try:
+            page = http_get_page(url, max_age_hours=24 * 7)
+            m = re.search(r'id="subject".*?<div class="fr-view">(.*?)</div>', page, re.S)
+            summary = clean_html(m.group(1), 1800) if m else ""
+        except Exception:  # sans le résumé, l'objet suffit
+            pass
+        ref = WS_RE.sub(" ", html.unescape(ref)).strip()
+        body = (
+            "Acheteur : Union postale universelle (UPU), Berne\n"
+            "Pays : Suisse (organisation internationale)\n"
+            f"Appel d'offres {ref} · Date limite : {deadline or 'voir la page'}\n"
+            "Dossier et modalités de dépôt sur la page de l'appel\n\n"
+            f"Objet du marché : {subject}\n\n{summary}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=path,
+                url=url,
+                title=f"[UPU · {ref}] {subject[:220]}",
+                body=body,
+                author="Union postale universelle (UPU)",
+                tags=["UPU", "Appel d'offres", "CH", "Organisation internationale"],
+                meta={"deadline": deadline, "reference": ref},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+EITFOOD_PROCUREMENT_URL = "https://www.eitfood.eu/open-procurements-overview"
+
+
+def fetch_eitfood(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres (« Procurement ») d'EIT Food, communauté de l'Institut européen d'innovation et de
+    technologie : quelques-uns par an, dont parfois du web (site sous Craft CMS, WordPress apprécié)."""
+    limit = int(src.get("limit", 25))
+    raw = http_get_page(EITFOOD_PROCUREMENT_URL, max_age_hours=float(src.get("min_interval_hours", 12)))
+    chunks = raw.split('<h3 class="mb-1">')[1:]
+    if not chunks:
+        raise _page_changed("eitfood.eu")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    items: list[dict[str, Any]] = []
+    for chunk in chunks:
+        m = re.search(r'href="(https://www\.eitfood\.eu/open-calls/[^"#?]+)"[^>]*>\s*(.*?)\s*</a>', chunk, re.S)
+        if not m:
+            continue
+        url, title = m.group(1), clean_html(m.group(2), 300)
+        if re.search(r">\s*Closed\s*<", chunk):
+            continue
+        dl = re.search(r"Deadline:\s*([^<]+)", chunk)
+        deadline = _en_date(dl.group(1)) if dl else ""
+        if deadline and deadline < today:
+            continue
+        desc = re.search(r'class="mb-4 redactor[^"]*">(.*?)</div>', chunk, re.S)
+        desc_txt = clean_html(desc.group(1), 600) if desc else ""
+        if not INTL_WEB_RE.search(f"{title} {desc_txt}"):
+            continue
+        detail = ""
+        try:
+            page = http_get_page(url, max_age_hours=24 * 7)
+            start = page.find("<h1")
+            end = page.find("Apply now", start)
+            detail = clean_html(page[start:end if end > 0 else start + 20000], 1800) if start >= 0 else ""
+        except Exception:  # sans le détail, le résumé de la carte suffit
+            pass
+        body = (
+            "Acheteur : EIT Food (Institut européen d'innovation et de technologie)\n"
+            "Pays : Union européenne\n"
+            f"Appel d'offres · Date limite : {deadline or 'voir la page'}\n"
+            "Dossier et modalités de dépôt sur la page de l'appel\n\n"
+            f"Objet du marché : {title}\n{desc_txt}\n\n{detail}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=url,
+                url=url,
+                title=f"[EIT Food] {title[:230]}",
+                body=body,
+                author="EIT Food",
+                tags=["EIT Food", "Appel d'offres", "UE", "Organisation internationale"],
+                meta={"deadline": deadline},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
 def fetch_swissdevjobs(src: dict[str, Any]) -> list[dict[str, Any]]:
     """Offres tech en Suisse (swissdevjobs.ch, flux public) : uniquement les postes en télétravail."""
     limit = int(src.get("limit", 25))
@@ -2861,6 +3013,8 @@ FETCHERS = {
     "bosa": fetch_bosa,
     "seao": fetch_seao,
     "journal_monaco": fetch_journal_monaco,
+    "upu": fetch_upu,
+    "eitfood": fetch_eitfood,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,
     "github_bounties": fetch_github_bounties,
