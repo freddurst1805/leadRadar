@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import audit as audit_mod
-from . import atout_france, cadastur, finder, messages
+from . import agencies, atout_france, cadastur, finder, messages
 from .store import STATUSES, ProspectStore
 
 log = logging.getLogger("leadradar.prospection")
@@ -33,9 +33,13 @@ KIND_LABELS = {
     "no_site": "Pas de site connu",
     "dead": "Site injoignable",
     "blocked": "À vérifier à la main",
+    "agency": "Agence web",
+    "not_agency": "Pas une agence web",
 }
 MAX_PER_RUN = 400
 WORKERS = 8
+AGENCY_SCAN_PER_DEPARTMENT = 250  # entreprises du registre examinées par département et par passage
+AGENCY_SITE_WORKERS = 16  # la recherche des sites attend surtout le DNS
 
 
 def _default_db_path() -> Path:
@@ -67,7 +71,7 @@ class ProspectionService:
         def runner() -> None:
             try:
                 self.job["summary"] = work()
-            except (finder.FinderError, cadastur.CadasturError, atout_france.AtoutFranceError) as e:
+            except (finder.FinderError, cadastur.CadasturError, atout_france.AtoutFranceError, agencies.AgencyError) as e:
                 self.job["error"] = str(e)
             except Exception as e:  # une tâche de fond ne doit jamais faire tomber le serveur
                 log.exception("Tâche Prospection en échec : %s", e)
@@ -79,8 +83,12 @@ class ProspectionService:
         threading.Thread(target=runner, name="prospection-job", daemon=True).start()
         return True
 
-    def _audit_many(self, ids: list[str]) -> tuple[int, int]:
-        """Diagnostique les prospects donnés. Retourne (diagnostiqués, avec défaut sérieux)."""
+    def _audit_many(self, ids: list[str], registry: dict[str, dict[str, Any]] | None = None) -> tuple[int, int]:
+        """Diagnostique les prospects donnés. Retourne (diagnostiqués, avec défaut sérieux).
+
+        Les agences web (registre des entreprises) ne sont pas diagnostiquées mais qualifiées : est-ce bien une
+        agence web, que fait-elle, quel e-mail. Le second nombre compte alors les agences confirmées avec un e-mail.
+        """
         todo = []
         for pid in ids:
             p = self.store.get(pid)
@@ -97,6 +105,9 @@ class ProspectionService:
         def one(p: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
             if self._cancel.is_set():
                 return p, None
+            if p.get("origin") == agencies.ORIGIN:
+                known = (registry or {}).get(p["id"]) or (p.get("audit") or {}).get("agency") or {}
+                return p, agencies.qualify(p["website"], known)
             return p, audit_mod.audit_site(p["website"])
 
         with cf.ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -106,7 +117,13 @@ class ProspectionService:
                 if result is None:
                     continue
                 self.store.save_audit(p["id"], result)
-                if int(result.get("opportunity") or 0) >= 4:
+                if p.get("origin") == agencies.ORIGIN:
+                    site_name = (result.get("agency") or {}).get("site_name") or ""
+                    if site_name and site_name != p["name"] and p["status"] == "new":
+                        self.store.update(p["id"], {"name": site_name})  # le nom tel que l'agence l'écrit
+                    if result.get("kind") == "agency" and (result.get("contacts") or {}).get("emails"):
+                        serious += 1
+                elif int(result.get("opportunity") or 0) >= 4:
                     serious += 1
         return len(todo), serious
 
@@ -203,6 +220,78 @@ class ProspectionService:
 
         return self._start(campaign, work)
 
+    def start_agencies(self, departments: str, include_solo: bool = False) -> bool:
+        """Agences web d'un ou plusieurs départements : registre, puis site, puis qualification."""
+        codes = agencies.parse_departments(departments)
+        campaign = f"Agences web · {agencies.departments_label(codes)}"
+
+        def work() -> str:
+            # Déjà en base ou déjà cherchées sans succès : on passe, la recherche va donc plus loin à chaque passage.
+            skip = {ref.split(":", 1)[1] for ref in self.store.known_refs("siren:") | self.store.seen_refs("siren:")}
+            companies: list[dict[str, Any]] = []
+            refused = 0
+            for code in codes:
+                if self._cancel.is_set():
+                    break
+                self.job["current"] = f"Registre des entreprises : {agencies.DEPARTMENTS[code]} ({code})…"
+                found, ref = agencies.registry_companies(
+                    code, include_solo=include_solo, skip=skip, limit=AGENCY_SCAN_PER_DEPARTMENT, should_stop=self._cancel.is_set,
+                )
+                companies += found
+                refused += ref
+                skip |= {c["siren"] for c in found}
+
+            self.job.update(phase="search", done=0, total=len(companies), current="Recherche du site de chaque entreprise…")
+            pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            no_site: list[str] = []
+
+            def look(c: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, bool]:
+                if self._cancel.is_set():
+                    return c, None, False
+                try:
+                    return c, agencies.find_site(c), True
+                except Exception as e:  # un site piégé ne doit pas arrêter la recherche
+                    log.warning("Recherche du site de %s impossible : %s", c.get("name"), e)
+                    return c, None, False
+
+            done = 0
+            with cf.ThreadPoolExecutor(max_workers=AGENCY_SITE_WORKERS) as pool:
+                for c, site, checked in pool.map(look, companies):
+                    done += 1
+                    self.job.update(done=done, current=c["name"])
+                    if site:
+                        pairs.append((c, site))
+                    elif checked:
+                        no_site.append(f"siren:{c['siren']}")
+            self.store.mark_seen(no_site, "no_site")
+
+            ids: list[str] = []
+            registry: dict[str, dict[str, Any]] = {}
+            new_count = 0
+            for c, site in pairs:
+                got, n = self.store.add_candidates(
+                    [agencies.candidate(c, site)], trade=agencies.TRADE_LABEL, place=c["city"],
+                    campaign=campaign, lang="fr", origin=agencies.ORIGIN,
+                )
+                new_count += n
+                for pid in got:
+                    ids.append(pid)
+                    registry[pid] = dict(c, matched_by=site["matched_by"])
+            audited, ready = self._audit_many(ids, registry)
+            stopped = " Arrêté avant la fin." if self._cancel.is_set() else ""
+            summary = (
+                f"{agencies.departments_label(codes)} : {len(companies)} entreprise(s) du registre examinée(s) "
+                f"({refused} écartée(s) : opposées à la prospection ou entreprises individuelles). "
+                f"Site trouvé pour {len(pairs)}, dont {new_count} nouvelle(s) ; {ready} agence(s) web confirmée(s) avec un e-mail."
+                f"{stopped}"
+            )
+            self.store.record_search(
+                campaign, kind="agencies", place=",".join(codes), include_no_site=include_solo, lang="fr", summary=summary,
+            )
+            return summary
+
+        return self._start(f"Agences web · {', '.join(codes)}", work)
+
     def start_reaudit(self, ids: list[str], campaign: str = "") -> bool:
         ids = [i for i in ids if re.fullmatch(r"[a-f0-9]{16}", i or "")]
         if not ids:
@@ -244,6 +333,8 @@ class ProspectionService:
             raise KeyError(search_id)
         if row["kind"] == "place" and row["trade_id"] and row["place"]:
             return self.start_search(row["trade_id"], row["place"], bool(row["include_no_site"]))
+        if row["kind"] == "agencies" and row["place"]:
+            return self.start_agencies(row["place"], bool(row["include_no_site"]))
         ids = self.store.ids_for_campaign(row["label"])
         if not ids:
             raise ValueError("Cette liste ne contient plus aucun prospect.")
@@ -274,12 +365,14 @@ class ProspectionService:
             raise KeyError(pid)
         lang = lang if lang in messages.LANGS else (p.get("lang") or "fr")
         settings = self.store.get_settings()
-        signature = settings["signature"]
+        signature = self.store.signature_for(lang)
         prices = {"site": settings["site_price"], "monthly": settings["monthly_price"]}
         text = ""
         used = "template"
         note = ""
-        want_ai = engine == "ai" or (engine == "auto" and settings["use_ai"] == "1")
+        # Aux agences, le modèle fixe par défaut : l'agent local seulement sur demande.
+        auto_ai = settings["use_ai"] == "1" and p.get("kind") not in messages.AGENCY_KINDS
+        want_ai = engine == "ai" or (engine == "auto" and auto_ai)
         if want_ai:
             client = self._ai_client()
             if client is None:
@@ -295,7 +388,8 @@ class ProspectionService:
             text = messages.template_message(p, lang, signature, prices=prices)
             used = "template"
             if not text:
-                note = "Aucun défaut sérieux trouvé : ce site n'est pas une bonne cible, il n'y a pas de message à envoyer."
+                note = ("Ce n'est pas une agence web : il n'y a pas de message à envoyer." if p.get("kind") == "not_agency"
+                        else "Aucun défaut sérieux trouvé : ce site n'est pas une bonne cible, il n'y a pas de message à envoyer.")
         self.store.update(pid, {"message": text, "lang": lang, "message_engine": used if text else ""})
         return {"message": text, "engine": used if text else "", "lang": lang, "note": note,
                 "subject": messages.subject_line(p, lang) if text else ""}
@@ -350,6 +444,9 @@ class ProspectionService:
             if method == "POST":
                 if sub == "search":
                     started = self.start_search(str(body.get("trade") or ""), str(body.get("place") or ""), bool(body.get("include_no_site")))
+                    return (200, {"started": True}) if started else (409, {"error": "Une recherche est déjà en cours."})
+                if sub == "agencies":
+                    started = self.start_agencies(str(body.get("departments") or ""), bool(body.get("include_solo")))
                     return (200, {"started": True}) if started else (409, {"error": "Une recherche est déjà en cours."})
                 if sub == "urls":
                     started = self.start_urls(str(body.get("text") or ""), str(body.get("lang") or "fr"), str(body.get("label") or ""))

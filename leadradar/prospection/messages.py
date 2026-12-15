@@ -166,6 +166,55 @@ TEMPLATES: dict[str, dict[str, str]] = {
     },
 }
 
+# Agences web : proposition de renfort en marque blanche. {hook} = une phrase tirée de ce que leur site montre.
+AGENCY_KINDS = ("agency", "not_agency")
+AGENCY_TEMPLATES: dict[str, str] = {
+    "fr": "Bonjour,\n\n{hook}\n\nJe suis développeur web senior indépendant, avec 20 ans de métier : WordPress et WooCommerce d'abord, mais aussi PHP, JavaScript, SEO technique, sécurité et performance. Je travaille en marque blanche pour des agences, quand la charge déborde ou qu'un projet demande du sur-mesure : thème ou extension spécifique, site à réparer, à sécuriser ou à accélérer.\n\nJe suis français, basé en Amérique du Sud, et je travaille aux heures de bureau européennes. Mes réalisations sont sur mon site.\n\nVous arrive-t-il d'avoir besoin de ce type de renfort ?",
+    "pt": "Olá,\n\n{hook}\n\nSou desenvolvedor web sênior independente, com 20 anos de experiência: WordPress e WooCommerce em primeiro lugar, mas também PHP, JavaScript, SEO técnico, segurança e performance. Trabalho em white-label para agências quando a demanda aperta ou um projeto pede algo sob medida: tema ou plugin específico, site para consertar, proteger ou acelerar.\n\nSou francês e moro na América do Sul. Meus trabalhos estão no meu site.\n\nVocês costumam precisar desse tipo de reforço?",
+    "es": "Hola,\n\n{hook}\n\nSoy desarrollador web senior independiente, con 20 años de experiencia: WordPress y WooCommerce ante todo, pero también PHP, JavaScript, SEO técnico, seguridad y rendimiento. Trabajo en marca blanca para agencias cuando la carga de trabajo se desborda o un proyecto necesita algo a medida: un tema o plugin específico, un sitio que reparar, asegurar o acelerar.\n\nSoy francés y vivo en Sudamérica (UTC-3). Mis trabajos están en mi sitio.\n\n¿Les sería útil contar con este tipo de apoyo?",
+    "en": "Hello,\n\n{hook}\n\nI am a senior freelance web developer with 20 years of experience: WordPress and WooCommerce first, but also PHP, JavaScript, technical SEO, security and performance. I work white-label for agencies when the workload overflows or a project needs custom work: a bespoke theme or plugin, a site to fix, secure or speed up.\n\nI am French, based in South America, and I work European office hours. My work is on my website.\n\nDo you ever need this kind of extra help?",
+}
+AGENCY_HOOKS: dict[str, dict[str, str]] = {
+    "wp_text": {
+        "fr": "J'ai vu que {name} travaille sur des sites WordPress.",
+        "pt": "Vi que a {name} trabalha com sites WordPress.",
+        "es": "Vi que {name} trabaja con sitios WordPress.",
+        "en": "I saw that {name} works on WordPress sites.",
+    },
+    "wp_own": {
+        "fr": "J'ai vu que le site de {name} tourne sous WordPress, qui est aussi mon outil principal.",
+        "pt": "Vi que o site da {name} roda em WordPress, que também é minha ferramenta principal.",
+        "es": "Vi que el sitio de {name} funciona con WordPress, que también es mi herramienta principal.",
+        "en": "I saw that the {name} website runs on WordPress, which is also my main tool.",
+    },
+    "shop": {
+        "fr": "J'ai vu que {name} travaille sur des boutiques en ligne.",
+        "pt": "Vi que a {name} trabalha com lojas virtuais.",
+        "es": "Vi que {name} trabaja con tiendas en línea.",
+        "en": "I saw that {name} works on online shops.",
+    },
+    "default": {
+        "fr": "J'ai découvert {name} en cherchant des agences web avec qui travailler.",
+        "pt": "Conheci a {name} procurando agências web para trabalhar junto.",
+        "es": "Conocí {name} buscando agencias web con las que trabajar.",
+        "en": "I came across {name} while looking for web agencies to work with.",
+    },
+}
+
+
+def agency_hook_key(prospect: dict[str, Any]) -> str:
+    """Quelle phrase d'accroche : seulement ce que le site de l'agence montre vraiment."""
+    info = (prospect.get("audit") or {}).get("agency") or prospect.get("agency") or {}
+    specialties = set(info.get("specialties") or [])
+    if "WordPress" in specialties or "WooCommerce" in specialties:
+        return "wp_text"
+    if info.get("own_cms") == "WordPress":
+        return "wp_own"
+    if specialties & {"PrestaShop", "Shopify", "Magento"}:  # « e-commerce » seul : souvent une agence SEO qui en parle
+        return "shop"
+    return "default"
+
+
 # Prix facultatifs (réglages de l'outil) : cités entre parenthèses quand ils sont renseignés.
 MONTHLY = {"fr": " ({v} par mois)", "pt": " ({v} por mês)", "es": " ({v} al mes)", "en": " ({v} a month)"}
 
@@ -176,6 +225,18 @@ SUBJECTS: dict[str, dict[str, str]] = {
         "pt": "{name}: um problema no site de vocês",
         "es": "{name}: un problema en su sitio web",
         "en": "{name}: an issue on your website",
+    },
+    "agency_wp": {
+        "fr": "Développeur WordPress senior en renfort pour {name}",
+        "pt": "Desenvolvedor WordPress sênior para a {name}",
+        "es": "Desarrollador WordPress senior de apoyo para {name}",
+        "en": "Senior WordPress developer available for {name}",
+    },
+    "agency": {
+        "fr": "Développeur web senior en renfort pour {name}",
+        "pt": "Desenvolvedor web sênior para a {name}",
+        "es": "Desarrollador web senior de apoyo para {name}",
+        "en": "Senior web developer available for {name}",
     },
     "new_site": {
         "fr": "{name} : un site internet à vous",
@@ -225,7 +286,11 @@ def subject_line(prospect: dict[str, Any], lang: str) -> str:
     """Objet proposé pour l'e-mail."""
     lang = lang if lang in LANGS else "fr"
     name = prospect.get("name") or prospect.get("host_key") or ""
-    key = "new_site" if (prospect.get("kind") or "site") in ("presence_only", "no_site") else "defects"
+    kind = prospect.get("kind") or "site"
+    if kind in AGENCY_KINDS:
+        key = "agency_wp" if agency_hook_key(prospect) in ("wp_text", "wp_own") else "agency"
+    else:
+        key = "new_site" if kind in ("presence_only", "no_site") else "defects"
     return SUBJECTS[key][lang].format(name=name)
 
 
@@ -244,7 +309,19 @@ def template_message(prospect: dict[str, Any], lang: str, signature: str = "", p
     audit = prospect.get("audit") or {}
     defects = prospect.get("defects") or []
 
-    if kind == "presence_only":
+    if kind == "not_agency":
+        return ""
+    if kind == "agency":
+        in_text = name
+        if lang == "fr" and name.lower().startswith("agence "):
+            in_text = "l'" + name  # « que l'Agence KN », plutôt que « qu'Agence KN »
+        hook = AGENCY_HOOKS[agency_hook_key(prospect)][lang].format(name=in_text)
+        if lang == "fr":  # « que Amen » → « qu'Amen », « de Ekino » → « d'Ekino »
+            hook = re.sub(r"\b(qu|d)e (?=[AEIOUYÉÈÊÀÂÎÔaeiouyéèêàâîô])", r"\1'", hook)
+            hook = re.sub(r"\bde Le ", "du ", hook)  # « le site du Studio Culotté »
+            hook = re.sub(r"\bde Les ", "des ", hook)  # « le site des éleveurs de marques »
+        body = AGENCY_TEMPLATES[lang].format(hook=hook)
+    elif kind == "presence_only":
         platform = audit.get("platform") or "internet"
         commission = COMMISSION[lang] if platform in BOOKING_PLATFORMS else ""
         body = TEMPLATES["social_only"][lang].format(name=name, platform=platform, commission=commission, **slots)
@@ -281,6 +358,10 @@ def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str 
         "Engagement d'un an. Les travaux plus importants (nouvelle page, refonte) sont chiffrés à part, seulement si le client en a besoin. "
         "Ne cite aucun prix qui n'est pas écrit ici."
     )
+    if kind in AGENCY_KINDS:
+        if kind == "not_agency":
+            raise ValueError("Ce n'est pas une agence web")
+        return _ai_agency_message(client, prospect, lang, signature, profile)
     if kind == "presence_only":
         situation = f"Le commerce n'a pas de site à lui, seulement une page {audit.get('platform') or 'sur une plateforme'}."
         offer = new_site_offer
@@ -318,6 +399,40 @@ def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str 
         f"{situation}\n\n"
         f"Ce que je propose : {offer}\n"
         f"Qui je suis (pour le ton, ne pas recopier) : {(profile or 'développeur web indépendant')[:300]}"
+    )
+    text = client.chat(system, user, max_tokens=500, timeout=120) or ""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip().strip('"').strip()
+    if len(text) < 40:
+        raise ValueError("Message vide retourné par l'agent local")
+    sig = (signature or "").strip()
+    return text + ("\n\n" + sig if sig else "")
+
+
+def _ai_agency_message(client: Any, prospect: dict[str, Any], lang: str, signature: str, profile: str) -> str:
+    """Message à une agence web, rédigé par l'agent local à partir de ce que son site montre."""
+    info = (prospect.get("audit") or {}).get("agency") or {}
+    system = (
+        "Tu rédiges un premier e-mail d'un développeur web senior indépendant à une agence web qui ne l'attend pas. "
+        "Il propose ses services en marque blanche (renfort quand la charge déborde, développements sur mesure). "
+        "Le message doit être humain, court et honnête.\n"
+        "Règles strictes :\n"
+        "- 70 à 120 mots, sans titre, sans liste à puces, sans émoji.\n"
+        "- Une phrase d'accroche qui ne cite que les faits fournis sur l'agence, puis qui il est, ce qu'il propose.\n"
+        "- Il est français, basé en Amérique du Sud, et travaille aux heures de bureau européennes.\n"
+        "- N'invente ni client, ni chiffre, ni prix, ni délai.\n"
+        "- Termine par UNE seule question simple.\n"
+        "- N'ajoute pas de signature : elle sera ajoutée après.\n"
+        "Retourne uniquement le texte du message."
+    )
+    user = (
+        f"Langue du message : {LANG_NAMES[lang]}\n"
+        f"Agence : {prospect.get('name')}\n"
+        f"Ce que son site montre : {', '.join(info.get('specialties') or []) or 'rien de précis'}\n"
+        f"Son propre site est fait avec : {info.get('own_cms') or 'inconnu'}\n"
+        f"Titre de sa page d'accueil : {(prospect.get('audit') or {}).get('title') or 'inconnu'}\n\n"
+        "Ce que je propose : renfort senior en marque blanche, WordPress et WooCommerce d'abord, mais aussi PHP, "
+        "JavaScript, SEO technique, sécurité et performance ; thème ou extension sur mesure, site à réparer, à sécuriser ou à accélérer.\n"
+        f"Qui je suis (pour le ton, ne pas recopier) : {(profile or 'développeur web senior indépendant')[:300]}"
     )
     text = client.chat(system, user, max_tokens=500, timeout=120) or ""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip().strip('"').strip()

@@ -106,6 +106,7 @@
             <div class="px-modes" role="tablist">
               <button class="px-mode active" data-mode="search">Par métier et ville</button>
               <button class="px-mode" data-mode="urls">Coller des adresses</button>
+              <button class="px-mode" data-mode="agencies">Agences web (France)</button>
             </div>
           </div>
 
@@ -146,6 +147,19 @@
             </div>
           </form>
 
+          <form class="px-form hidden" id="px-form-agencies">
+            <label class="px-field px-grow" title="Un ou plusieurs numéros de département, séparés par des virgules">
+              <span>Départements</span>
+              <input type="text" id="px-depts" placeholder="69, 13, 33" autocomplete="off" />
+            </label>
+            <label class="px-check" title="Les entreprises sans salarié sont souvent des freelances qui se présentent comme une agence.">
+              <input type="checkbox" id="px-solo" />
+              <span>Inclure les agences sans salarié</span>
+            </label>
+            <button class="btn btn-primary" type="submit">Chercher les agences</button>
+            <p class="muted small px-form-note">Registre officiel des entreprises, puis le site de chacune (vérifié par son numéro SIREN) et son e-mail. Les entreprises qui ont refusé la prospection au registre ne sont jamais retenues. Chaque passage examine 250 entreprises par département et reprend là où le précédent s'est arrêté.</p>
+          </form>
+
           <div class="px-job hidden" id="px-job">
             <div class="px-job-bar"><div class="px-job-fill" id="px-job-fill"></div></div>
             <div class="px-job-line">
@@ -158,10 +172,16 @@
           <details class="px-settings">
             <summary>Signature et prix cités dans les messages</summary>
             <div class="px-settings-body">
-              <label class="px-field px-grow">
-                <span>Signature</span>
-                <textarea id="px-signature" rows="3" placeholder="Prénom Nom&#10;Développeur web&#10;Téléphone ou site"></textarea>
-              </label>
+              <div class="px-field px-grow">
+                <span class="px-sig-head">Signature
+                  <select id="px-sig-lang" title="Une signature par langue de message ; vide, c'est la signature par défaut qui est utilisée">
+                    <option value="">Par défaut (toutes langues)</option>
+                    <option value="fr">Messages en français</option><option value="pt">Messages en portugais</option>
+                    <option value="es">Messages en espagnol</option><option value="en">Messages en anglais</option>
+                  </select>
+                </span>
+                <textarea id="px-signature" rows="4" placeholder="Prénom Nom&#10;Développeur web&#10;Téléphone ou site"></textarea>
+              </div>
               <div class="px-prices">
                 <label class="px-field" title="Cité dans les messages aux commerces sans site. Laisse vide pour ne pas annoncer de prix.">
                   <span>Création d'un site (facultatif)</span>
@@ -201,7 +221,9 @@
         </div>
       </div>`;
 
-    $("#px-signature").value = st.meta?.settings?.signature || "";
+    st.sigs = {};
+    for (const key of ["", "fr", "pt", "es", "en"]) st.sigs[key] = st.meta?.settings?.[key ? `signature_${key}` : "signature"] || "";
+    $("#px-signature").value = st.sigs[""];
     $("#px-site-price").value = st.meta?.settings?.site_price || "";
     $("#px-monthly-price").value = st.meta?.settings?.monthly_price || "";
     bindShell();
@@ -215,8 +237,20 @@
         root.querySelectorAll(".px-mode").forEach((b) => b.classList.toggle("active", b === btn));
         $("#px-form-search").classList.toggle("hidden", st.mode !== "search");
         $("#px-form-urls").classList.toggle("hidden", st.mode !== "urls");
+        $("#px-form-agencies").classList.toggle("hidden", st.mode !== "agencies");
       })
     );
+
+    $("#px-form-agencies").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("agencies", { method: "POST", body: { departments: $("#px-depts").value, include_solo: $("#px-solo").checked } });
+        $("#px-result").classList.add("hidden");
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
 
     $("#px-form-search").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -242,10 +276,17 @@
 
     $("#px-job-stop").addEventListener("click", () => api("cancel", { method: "POST", body: {} }).then(() => toast("Arrêt demandé, les diagnostics en cours se terminent.")));
 
+    $("#px-sig-lang").addEventListener("change", (e) => {
+      $("#px-signature").value = st.sigs[e.target.value] || "";
+      $("#px-signature").placeholder = e.target.value ? "Vide : la signature par défaut est utilisée" : "Prénom Nom\nDéveloppeur web\nTéléphone ou site";
+    });
+    $("#px-signature").addEventListener("input", (e) => { st.sigs[$("#px-sig-lang").value] = e.target.value; });
+
     $("#px-signature-save").addEventListener("click", async () => {
       try {
         const res = await api("settings", { method: "POST", body: {
-          signature: $("#px-signature").value, site_price: $("#px-site-price").value, monthly_price: $("#px-monthly-price").value,
+          site_price: $("#px-site-price").value, monthly_price: $("#px-monthly-price").value,
+          ...Object.fromEntries(Object.entries(st.sigs).map(([k, v]) => [k ? `signature_${k}` : "signature", v])),
         } });
         st.meta.settings = res.settings;
         toast("Enregistré. Les messages pas encore retouchés seront réécrits avec ces réglages.", "ok");
@@ -361,14 +402,18 @@
     list.innerHTML = st.searches.map((s) => {
       const when = s.last_run_at || s.created_at;
       const runs = s.runs > 1 ? ` · lancée ${s.runs} fois` : "";
+      const what = s.kind === "agencies" ? "agence" : "commerce";
       const stats = [
-        `<strong>${s.total}</strong> commerce${s.total > 1 ? "s" : ""}`,
+        `<strong>${s.total}</strong> ${what}${s.total > 1 ? "s" : ""}`,
         `<strong>${s.serious}</strong> cible${s.serious > 1 ? "s" : ""} possible${s.serious > 1 ? "s" : ""} (note 4 et plus)`,
         s.contacted ? `<strong>${s.contacted}</strong> contacté${s.contacted > 1 ? "s" : ""}` : "",
       ].filter(Boolean).join(" · ");
       const runTitle = s.kind === "place"
         ? "Cherche à nouveau : ajoute les nouveaux commerces et refait le diagnostic des autres, sans toucher à ton suivi"
-        : "Refait le diagnostic de tous les sites de cette liste, sans toucher à ton suivi";
+        : s.kind === "agencies"
+          ? "Examine les 250 entreprises suivantes du registre dans chaque département, sans toucher à ton suivi"
+          : "Refait le diagnostic de tous les sites de cette liste, sans toucher à ton suivi";
+      const kindLabel = { place: "Par métier et ville", agencies: "Agences web, par département" }[s.kind] || "Liste d'adresses";
       return `
         <div class="px-h-row${st.filters.campaign === s.label ? " active" : ""}" data-search="${esc(s.id)}">
           <div class="px-h-when" title="Dernier passage de cette recherche">
@@ -378,7 +423,7 @@
           <div class="px-h-main">
             <div class="px-h-name">${esc(s.label)}</div>
             <div class="px-h-meta">${stats}</div>
-            <div class="px-h-date">${s.kind === "place" ? "Par métier et ville" : "Liste d'adresses"}${runs}</div>
+            <div class="px-h-date">${kindLabel}${runs}</div>
           </div>
           <div class="px-h-actions">
             <button class="btn btn-secondary btn-sm" data-act="show" title="N'affiche que les prospects de cette recherche">Voir</button>
@@ -467,7 +512,10 @@
     list.innerHTML = st.rows.map((p) => {
       const chips = p.defects.slice(0, 3).map((d) => `<span class="px-chip px-sev-${d.severity}">${esc(d.label)}</span>`).join("");
       const more = p.defects.length > 3 ? `<span class="px-chip px-chip-more">+${p.defects.length - 3}</span>` : "";
-      const none = !p.defects.length ? `<span class="px-chip px-chip-none">${esc(st.meta?.kinds?.[p.kind] || p.kind)}</span>` : "";
+      const agencyChips = p.kind === "agency"
+        ? (p.agency?.specialties || []).slice(0, 4).map((x) => `<span class="px-chip px-chip-skill">${esc(x)}</span>`).join("")
+        : "";
+      const none = !p.defects.length && !agencyChips ? `<span class="px-chip px-chip-none">${esc(st.meta?.kinds?.[p.kind] || p.kind)}</span>` : "";
       const statusLabel = (st.meta?.statuses || []).find((s) => s.id === p.status)?.label || p.status;
       const where = [p.trade, p.place].filter(Boolean).join(" · ") || p.campaign;
       return `
@@ -476,7 +524,7 @@
           <span class="px-row-main">
             <span class="px-row-name">${esc(p.name)}</span>
             <span class="px-row-sub">${esc(p.host_key || "pas de site connu")}${where ? " · " + esc(where) : ""}</span>
-            <span class="px-chips">${chips}${more}${none}</span>
+            <span class="px-chips">${chips}${more}${agencyChips}${none}</span>
           </span>
           <span class="px-row-side">
             <span class="px-status px-status-${p.status}">${esc(statusLabel)}</span>
@@ -540,6 +588,18 @@
     }
     const notes = allNotes.map((n) => `<p class="px-note">${esc(n)}</p>`).join("");
 
+    const ag = a.agency || null;
+    const isAgency = p.kind === "agency" || p.kind === "not_agency";
+    const agencySection = isAgency && ag ? `
+      <section class="px-d-sec">
+        <h4>Ce qu'on sait de l'agence</h4>
+        <div class="px-kv"><span>Registre</span><div>${ag.siren ? `<a href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(ag.siren)}" target="_blank" rel="noopener">SIREN ${esc(ag.siren)}</a>` : ""}${ag.naf_label ? " · " + esc(ag.naf_label) : ""}${ag.effectif_label ? " · " + esc(ag.effectif_label) : ""}${ag.created ? " · créée en " + esc(String(ag.created).slice(0, 4)) : ""}</div></div>
+        <div class="px-kv"><span>Site</span><div>${ag.matched_by === "siren" ? "Vérifié : son numéro SIREN figure sur le site." : "Reconnu à son nom (pas de SIREN affiché) : vérifie avant d'écrire."}</div></div>
+        <div class="px-kv"><span>Ce qu'elle fait</span><div>${(ag.specialties || []).length ? ag.specialties.map((x) => `<span class="px-chip px-chip-skill">${esc(x)}</span>`).join(" ") : `<span class="muted">${esc((ag.families || []).join(", ") || "rien de précis sur la page d'accueil")}</span>`}${ag.own_cms ? ` <span class="muted small">· son site : ${esc(ag.own_cms)}</span>` : ""}</div></div>
+        ${ag.recruit_page ? `<div class="px-kv"><span>Recrutement</span><div><a href="${esc(ag.recruit_page)}" target="_blank" rel="noopener">${esc(ag.recruit_label || "Page recrutement")}</a></div></div>` : ""}
+        ${notes}
+      </section>` : "";
+
     const certText = { ok: "valide", unverified: "valide (non vérifiable d'ici)", expired: "expiré", mismatch: "mauvais nom", untrusted: "auto-signé", none: "absent" }[https.state] || "";
     const facts = [
       tech.cms ? `${esc(tech.cms)}${tech.cms_version ? " " + esc(tech.cms_version) : ""}` : "",
@@ -580,12 +640,12 @@
         </div>
       </header>
 
-      <section class="px-d-sec">
+      ${agencySection || `<section class="px-d-sec">
         <h4>Ce que le diagnostic a trouvé</h4>
         <ul class="px-defects">${defects}</ul>
         ${facts ? `<div class="px-facts">${facts}</div>` : ""}
         ${notes}
-      </section>
+      </section>`}
 
       <section class="px-d-sec">
         <h4>Contact</h4>
@@ -601,7 +661,7 @@
           <span>Objet de l'e-mail</span>
           <input type="text" id="px-subject" value="${esc(p.subject || "")}" placeholder="Objet" />
         </label>
-        <textarea id="px-message" rows="11" placeholder="Pas de message : rien de sérieux à signaler sur ce site.">${esc(msg)}</textarea>
+        <textarea id="px-message" rows="11" placeholder="${isAgency ? "Pas de message : ce n'est pas une agence web." : "Pas de message : rien de sérieux à signaler sur ce site."}">${esc(msg)}</textarea>
         ${p.message_note ? `<p class="px-note">${esc(p.message_note)}</p>` : ""}
         <div class="px-d-actions">
           <button class="btn btn-primary btn-sm" id="px-copy">Copier le message</button>
@@ -622,7 +682,7 @@
       </section>
 
       <footer class="px-d-foot">
-        <button class="btn btn-ghost btn-sm" id="px-reaudit" ${p.website ? "" : "disabled"}>Refaire le diagnostic</button>
+        <button class="btn btn-ghost btn-sm" id="px-reaudit" ${p.website ? "" : "disabled"}>${isAgency ? "Revisiter le site" : "Refaire le diagnostic"}</button>
         <button class="btn btn-danger-ghost btn-sm" id="px-delete">Supprimer</button>
       </footer>`;
 

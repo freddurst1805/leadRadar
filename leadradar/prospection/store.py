@@ -50,6 +50,13 @@ CREATE INDEX IF NOT EXISTS idx_prospects_score ON prospects(opportunity DESC, na
 CREATE INDEX IF NOT EXISTS idx_prospects_status ON prospects(status);
 CREATE INDEX IF NOT EXISTS idx_prospects_campaign ON prospects(campaign);
 
+-- Entreprises du registre déjà examinées sans résultat (pas de site trouvé) : pas cherchées à nouveau.
+CREATE TABLE IF NOT EXISTS seen_refs (
+    ref TEXT PRIMARY KEY,
+    outcome TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -71,7 +78,10 @@ CREATE TABLE IF NOT EXISTS searches (
 );
 """
 
-SETTING_KEYS = ("signature", "use_ai", "site_price", "monthly_price")
+# « signature » sert de signature par défaut ; « signature_fr », « signature_pt »… la remplacent dans leur langue.
+SIGNATURE_LANGS = ("fr", "pt", "es", "en")
+SIGNATURE_KEYS = ("signature", *(f"signature_{lang}" for lang in SIGNATURE_LANGS))
+SETTING_KEYS = (*SIGNATURE_KEYS, "use_ai", "site_price", "monthly_price")
 
 EDITABLE = {"status", "notes", "follow_up_date", "lang", "email", "phone", "name", "message"}
 
@@ -107,6 +117,9 @@ class ProspectStore:
         else:
             d["tech"] = audit.get("tech") or {}
             d["final_url"] = audit.get("final_url") or ""
+            if audit.get("agency"):
+                info = audit["agency"]
+                d["agency"] = {k: info.get(k) for k in ("specialties", "own_cms", "effectif_label", "matched_by", "recruit_page")}
             d.pop("message", None)
         today = date.today().isoformat()
         d["follow_up_due"] = bool(d["follow_up_date"]) and d["follow_up_date"] <= today and d["status"] in ("contacted", "replied", "shortlist")
@@ -239,6 +252,24 @@ class ProspectStore:
             rows = conn.execute(sql, (*args, int(limit))).fetchall()
         return [self._row(r) for r in rows]
 
+    def known_refs(self, prefix: str) -> set[str]:
+        """Références déjà en base qui commencent par `prefix` (par exemple « siren: »)."""
+        with self._connect() as conn:
+            return {r["osm_ref"] for r in conn.execute("SELECT osm_ref FROM prospects WHERE osm_ref LIKE ?", (prefix + "%",))}
+
+    def seen_refs(self, prefix: str) -> set[str]:
+        with self._connect() as conn:
+            return {r["ref"] for r in conn.execute("SELECT ref FROM seen_refs WHERE ref LIKE ?", (prefix + "%",))}
+
+    def mark_seen(self, refs: list[str], outcome: str) -> None:
+        now = now_iso()
+        with self._lock, self._connect() as conn:
+            conn.executemany(
+                "INSERT INTO seen_refs (ref, outcome, checked_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(ref) DO UPDATE SET outcome = excluded.outcome, checked_at = excluded.checked_at",
+                [(r, outcome, now) for r in refs],
+            )
+
     def pending_ids(self) -> list[str]:
         with self._connect() as conn:
             return [r["id"] for r in conn.execute("SELECT id FROM prospects WHERE kind = 'pending'")]
@@ -333,6 +364,11 @@ class ProspectStore:
         out["use_ai"] = stored.get("use_ai", "1")
         return out
 
+    def signature_for(self, lang: str) -> str:
+        """Signature dans la langue du message, sinon la signature par défaut."""
+        settings = self.get_settings()
+        return settings.get(f"signature_{lang}") or settings["signature"]
+
     def set_settings(self, values: dict[str, Any]) -> dict[str, str]:
         before = self.get_settings()
         with self._lock, self._connect() as conn:
@@ -341,13 +377,13 @@ class ProspectStore:
                     val = values[key]
                     if key == "use_ai":
                         val = "1" if val in (True, "1", 1, "true") else "0"
-                    limit = 600 if key == "signature" else 40
+                    limit = 600 if key in SIGNATURE_KEYS else 40
                     conn.execute(
                         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                         (key, str(val).strip()[:limit]),
                     )
             after = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
-            if any(after.get(k, "") != before.get(k, "") for k in ("signature", "site_price", "monthly_price")):
+            if any(after.get(k, "") != before.get(k, "") for k in (*SIGNATURE_KEYS, "site_price", "monthly_price")):
                 # Les brouillons pas encore envoyés seront réécrits avec la nouvelle signature et les nouveaux prix.
                 conn.execute("UPDATE prospects SET message = '', message_engine = '' WHERE status = 'new' AND message_engine = 'template'")
         return self.get_settings()

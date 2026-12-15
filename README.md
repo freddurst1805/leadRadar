@@ -30,6 +30,17 @@ Deuxième outil hébergé dans la même fenêtre (menu **Prospection → Diagnos
 4. **Suivre** : statuts (À trier, À contacter, Contacté, A répondu, Client, Écarté), notes et date de relance. Les prospects ne sont jamais purgés.
 5. **Retrouver** : chaque recherche est enregistrée (panneau « Recherches enregistrées ») et peut être affichée seule, relancée ou supprimée.
 
+### Agences web (France)
+
+Troisième mode de recherche (**Agences web (France)**), pour proposer un renfort en marque blanche aux agences (`leadradar/prospection/agencies.py`) :
+
+1. **Registre officiel** (API publique « Recherche d'entreprises », sans clé) : entreprises actives d'un ou plusieurs départements dans les codes d'activité des agences web (62.01Z, 62.02A, 63.12Z, 73.11Z, 74.10Z), de 1 à 49 salariés (option : sans salarié). Les entreprises qui ont refusé la prospection commerciale au registre, celles en diffusion partielle et les entreprises individuelles sont toujours écartées.
+2. **Site de l'agence** : le registre ne donne pas les sites. Les noms de domaine tirés du nom de l'entreprise sont essayés, et un site n'est retenu que si son numéro SIREN y figure (accueil ou mentions légales) ou, à défaut, si le nom est dans le titre, que le site est en français et qu'il n'affiche pas le SIREN d'une autre entreprise.
+3. **Qualification** : la page d'accueil dit si c'est bien une agence web (création de sites, e-commerce, référencement, CMS…), ce qu'elle fait (WordPress, PrestaShop, SEO…), son e-mail (contact@ du domaine de préférence) et sa page recrutement ou freelances. Note de 0 à 10 : agence confirmée, WordPress, e-commerce, 3 à 49 salariés, page recrutement ; moins s'il n'y a pas d'e-mail. Hébergeurs et créateurs de sites en libre-service sont écartés.
+4. **Message** : proposition de renfort, en FR / PT / ES / EN, avec une accroche tirée de ce que le site montre (« réalise des sites WordPress », « boutiques en ligne »…).
+
+Chaque passage examine 250 entreprises par département ; les entreprises déjà en base ou déjà cherchées sans site trouvé (table `seen_refs`) sont sautées, donc « Relancer » va plus loin dans le registre. La signature peut être différente pour chaque langue de message (réglages de la page).
+
 Couverture OpenStreetMap : inégale. Beaucoup de fiches n'ont pas de site renseigné (25 sur 133 hébergements à Búzios), et les artisans sont presque absents. Le registre Cadastur (classeur trimestriel, téléchargé dans `data/cadastur/` et rafraîchi après 60 jours) en donne 336 pour la même ville. Pour le reste, passer par « Coller des adresses ».
 
 ## Annuaire & Canaux (modifiable)
