@@ -22,7 +22,7 @@ DEFAULT_PROFILE = (
     "SQL (MySQL, PostgreSQL/Supabase), Shopify, APIs, intégrations IA/LLM. "
     "Je parle couramment 4 langues : français (FR), anglais (EN), espagnol (ES) et portugais (PT). "
     "En télétravail, disponible à temps partiel (freelance, régie ou forfait).\n"
-    "Marchés prioritaires (meilleure rémunération) : France, Suisse, Chili, Belgique, Québec. Aussi : reste de "
+    "Marchés prioritaires (meilleure rémunération) : France (outre-mer compris), Suisse, Chili, Belgique, Québec, Monaco, Luxembourg. Aussi : reste de "
     "l'Europe et de l'Amérique du Nord, LATAM et Brésil.\n"
     "Clients cibles : PME/TPE, e-commerçants, professions libérales, agences web (marque blanche), "
     "startups et fondateurs SaaS, acheteurs publics.\n"
@@ -562,6 +562,37 @@ DEFAULT_SOURCES = [
         "name": "simap.ch · Appels d'offres web (CH)",
         "lang": "fr",
         "group": "suisse",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- Luxembourg (et Belgique via TED) ---
+    {
+        "id": "pmp-lu-web",
+        "type": "atexo",
+        "name": "Portail des marchés publics · Appels d'offres web (LU)",
+        "base_url": "https://pmp.b2g.etat.lu",
+        "label": "pmp.lu",
+        "country_label": "Luxembourg",
+        "country_code": "LU",
+        "min_interval_hours": 6,
+        # Des « pools » restent ouverts des années (ex. publié en 2023, clos en 2028) : on ne garde que le récent
+        "max_age_days": 90,
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
+        "id": "ted-eu-web-lu-be",
+        "type": "ted",
+        "name": "TED · Appels d'offres européens web au Luxembourg et en Belgique (avis en FR/EN)",
+        "countries": ["LUX", "BEL"],
+        "languages": ["FRA", "ENG"],
+        "max_age_days": 45,
+        "lang": "fr",
+        "group": "francophone",
         "default_category": "bounty_tender",
         "limit": 25,
         "enabled": True,
@@ -1187,6 +1218,17 @@ COMMUNITY_DIRECTORY = [
      "mode": "Prospection B2B", "tip": "Studios design Framer cherchant un partenaire full-stack fiable."},
     {"name": "Awwwards Agencies", "url": "https://www.awwwards.com/agencies", "lang": "EN", "group": "Agences & Marque Blanche",
      "mode": "Prospection B2B", "tip": "Studios créatifs haut de gamme cherchant régulièrement du renfort front/full-stack senior."},
+    # Monaco : le Fonds Bleu de l'État finance jusqu'à 70 % des projets numériques des entreprises monégasques, mais
+    # seulement via un prestataire inscrit au registre du commerce de Monaco. Un freelance à distance y accède donc en
+    # sous-traitance d'une entreprise locale.
+    {"name": "Chambre Monégasque du Numérique · Adhérents", "url": "https://www.chambre-numerique.mc/les-adherents/", "lang": "FR",
+     "group": "Agences & Marque Blanche", "mode": "Prospection B2B",
+     "tip": "Une cinquantaine d'entreprises du numérique de Monaco, dont 18 en « Développement et maintenance de sites Internet ». "
+            "Les aides publiques (Fonds Bleu) passent par elles : propose-leur de la sous-traitance en marque blanche."},
+    {"name": "Monaco Economic Board · Annuaire des membres", "url": "https://www.mcc.mc/fr/annuaire", "lang": "FR",
+     "group": "Agences & Marque Blanche", "mode": "Prospection B2B",
+     "tip": "649 entreprises monégasques classées par secteur, dont 58 dans l'informatique et 47 en communication. "
+            "Seuls le nom et le secteur sont publics : cherche le site et le contact de chaque entreprise."},
     # Niches sélectives & Partenaires officiels
     {"name": "Codeable", "url": "https://www.codeable.io/", "lang": "EN", "group": "Niches Sélectives & Partenaires",
      "mode": "Plateforme sélective", "tip": "WordPress / WooCommerce haut de gamme uniquement — tarifs seniors protégés."},
@@ -1233,7 +1275,7 @@ COMMUNITY_DIRECTORY = [
      "mode": "Collecte auto", "tip": "Flux levées de fonds LATAM filtré automatiquement."},
     {"name": "Startups.com.br (Rodadas BR)", "url": "https://startups.com.br/", "lang": "PT", "group": "Startups & Levées de fonds",
      "mode": "Collecte auto", "tip": "Flux levées de fonds Brésil filtré automatiquement."},
-    # Startups par pays visé : France, Suisse, Chili
+    # Startups par pays visé : France, Suisse, Chili, Monaco
     {"name": "Les Pépites Tech · Annuaire des startups de France", "url": "https://lespepitestech.com/", "lang": "FR", "group": "Startups & Levées de fonds",
      "mode": "Prospection B2B", "tip": "Annuaire par ville French Tech (plus de 4 000 fiches pour le Grand Paris) : repère les startups récentes d'un secteur que tu connais."},
     {"name": "Welcome to the Jungle · Entreprises qui recrutent (FR)", "url": "https://www.welcometothejungle.com/fr/companies", "lang": "FR", "group": "Startups & Levées de fonds",
@@ -1250,6 +1292,8 @@ COMMUNITY_DIRECTORY = [
      "mode": "Collecte auto", "tip": "Levées de fonds des startups chiliennes collectées automatiquement."},
     {"name": "Start-Up Chile · Portfolio", "url": "https://startupchile.org/en/portfolio/", "lang": "ES", "group": "Startups & Levées de fonds",
      "mode": "Prospection B2B", "tip": "Startups passées par l'accélérateur public chilien (Corfo) : petites équipes déjà financées."},
+    {"name": "Monaco Boost · Entrepreneurs", "url": "https://monacoboost.mc/nos-entrepreneurs/", "lang": "FR", "group": "Startups & Levées de fonds",
+     "mode": "Prospection B2B", "tip": "Une soixantaine de jeunes entreprises de Monaco hébergées par la pépinière de l'État, chacune avec sa fiche : de bonnes cibles pour un site vitrine ou une boutique en ligne."},
 ]
 
 SLACK_KEYWORDS = (

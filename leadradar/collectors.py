@@ -926,6 +926,201 @@ def fetch_simap(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+ATEXO_DATE_RE = re.compile(
+    r'class="day[^"]*">\s*<span>(\d{1,2})</span>.*?class="month">\s*<span>([^<]+)</span>.*?'
+    r'class="year">\s*<span>(20\d{2})</span>',
+    re.S,
+)
+
+
+def _atexo_field(pattern: str, chunk: str) -> str:
+    m = re.search(pattern, chunk, re.S)
+    return WS_RE.sub(" ", html.unescape(m.group(1))).strip() if m else ""
+
+
+def fetch_atexo(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres web d'un portail Atexo MPE (marchés publics du Luxembourg ; même logiciel en Nouvelle-Calédonie).
+
+    La recherche publique se fait en GET et renvoie du HTML rendu côté serveur, 10 consultations par page,
+    les plus récentes d'abord : une requête par mot-clé suffit à voir les nouveautés."""
+    base = (src.get("base_url") or "https://pmp.b2g.etat.lu").rstrip("/")
+    site = urllib.parse.urlparse(base).netloc
+    label = src.get("label") or site
+    country = src.get("country_label") or ""
+    limit = int(src.get("limit", 25))
+    keywords = src.get("keywords") or [
+        "web", "website", "site internet", "wordpress", "drupal", "webseite", "portail", "application web",
+    ]
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    last_err: Exception | None = None
+    for kw in keywords:
+        url = f"{base}/?page=Entreprise.EntrepriseAdvancedSearch&AllCons&" + urllib.parse.urlencode({"keyWord": kw})
+        try:
+            raw = http_get_page(url, max_age_hours=float(src.get("min_interval_hours", 6)))
+        except Exception as e:  # une requête en échec ne doit pas bloquer les autres mots-clés
+            last_err = e
+            continue
+        if "nombreElement" not in raw:
+            if "Aucun résultat trouvé" in raw:  # mot-clé sans aucune consultation
+                continue
+            raise _page_changed(site)
+        for chunk in raw.split('<div id="row-consultation-')[1:]:
+            ref = _atexo_field(r'refCons" value="(\d+)"', chunk)
+            if not ref or ref in seen:
+                continue
+            seen.add(ref)
+            # Consultation close (lien vers les « clotures ») ou marché de travaux et de fournitures
+            if "clotures" in chunk:
+                continue
+            category = _atexo_field(r'class="cons_categorie">\s*<span>([^<]*)', chunk)
+            if re.match(r"(travaux|fournitures|works|supplies)", category, re.I):
+                continue
+            head, _, tail = chunk.partition("cons_dateEnd")
+            published = [_fr_absolute_date(" ".join(d)) for d in ATEXO_DATE_RE.findall(head)]
+            deadlines = [_fr_absolute_date(" ".join(d)) for d in ATEXO_DATE_RE.findall(tail)]
+            deadline = deadlines[0][:10] if deadlines and deadlines[0] else ""
+            if deadline and deadline < today:
+                continue
+            title = _atexo_field(r'truncate">\s*<span data-toggle="tooltip"\s*title="([^"]*)"', chunk)
+            objet = _atexo_field(r'panelBlocObjet".*?title="([^"]*)"', chunk)
+            if not SIMAP_WEB_TITLE_RE.search(f"{title} {objet}"):
+                continue
+            buyer = _atexo_field(r'panelBlocDenomination".*?title="([^"]*)"', chunk) or "Acheteur public"
+            reference = _atexo_field(r'<div class="small pull-left">\s*([^<]+?)\s*</div>', chunk)
+            org = _atexo_field(r'orgCons" value="([^"]*)"', chunk)
+            pub = published[0] if published and published[0] else ""
+            body = (
+                f"Acheteur public : {buyer}\n"
+                + (f"Pays : {country}\n" if country else "")
+                + f"Référence : {reference or ref} · Catégorie : {category or 'non précisée'}\n"
+                f"Publication : {pub[:10] or 'non précisée'} · Date limite : {deadline or 'non précisée'}\n\n"
+                f"Objet du marché : {title}\n{objet}"
+            )
+            items.append(
+                build_lead(
+                    src,
+                    external_key=ref,
+                    url=f"{base}/entreprise/consultation/{ref}?" + urllib.parse.urlencode({"orgAcronyme": org}),
+                    title=f"[{label}] {title[:240]}",
+                    body=body,
+                    author=buyer,
+                    published_at=pub,
+                    tags=[label, "Appel d'offres", src.get("country_code") or ""],
+                    meta={"reference": reference, "deadline": deadline},
+                )
+            )
+            if len(items) >= limit:
+                return items
+    if not items and not seen and last_err is not None:
+        raise last_err
+    return items
+
+
+TED_SEARCH_URL = "https://api.ted.europa.eu/v3/notices/search"
+# Codes CPV du web : conception de sites (72413000), hébergement de sites (72415000), fournisseurs d'applications
+# en ligne (72416000), développement internet (72420000), applications web client et serveur (72421000, 72422000),
+# logiciels d'édition de pages web (72212224). 72400000 (« services internet ») est écarté : il couvre surtout la
+# connectivité (fibre, Wi-Fi, transit IP).
+TED_WEB_CPV = ("72413000", "72415000", "72416000", "72420000", "72421000", "72422000", "72212224")
+TED_COUNTRY_LABELS = {"LUX": "Luxembourg", "BEL": "Belgique", "FRA": "France", "CHE": "Suisse"}
+# Plus strict que SIMAP_WEB_TITLE_RE : le code 72416000 (applications en ligne) fait remonter de gros marchés
+# informatiques où seul le mot « application » évoque le logiciel (ex. AI Gigafactories)
+TED_WEB_RE = re.compile(
+    r"(\bweb|sites? internet|internet|wordpress|drupal|typo3|joomla|liferay|\bcms\b|portail|portal|e-?shop|"
+    r"e-?commerce|boutique en ligne|intranet|extranet|\bseo\b|r[ée]f[ée]rencement|en ligne|online)",
+    re.I,
+)
+
+
+def _ted_text(val: Any, prefer: tuple[str, ...] = ("fra", "eng")) -> str:
+    """Champ multilingue de TED ({"fra": "…", "eng": ["…"]}) → texte, en français ou en anglais de préférence."""
+    if isinstance(val, dict):
+        val = next((val[k] for k in prefer if val.get(k)), next(iter(val.values()), ""))
+    if isinstance(val, list):
+        val = " / ".join(dict.fromkeys(str(v) for v in val if v))
+    return WS_RE.sub(" ", str(val or "")).strip()
+
+
+def fetch_ted(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres européens liés au web (TED, API officielle sans clé), filtrés par pays acheteur et par langue."""
+    limit = int(src.get("limit", 25))
+    max_age = int(src.get("max_age_days", 45))
+    countries = [c.upper() for c in src.get("countries") or ["LUX", "BEL"]]
+    # Langue officielle de l'avis : on y répond dans cette langue (un avis flamand en néerlandais est hors de portée)
+    languages = {lang.upper() for lang in src.get("languages") or ["FRA", "ENG"]}
+    cpv = src.get("cpv") or TED_WEB_CPV
+    since = (datetime.now(timezone.utc) - timedelta(days=max_age)).strftime("%Y%m%d")
+    payload = {
+        "query": (
+            f"buyer-country IN ({' '.join(countries)}) AND classification-cpv IN ({' '.join(cpv)}) "
+            "AND notice-type IN (cn-standard cn-social pin-cfc-standard pin-cfc-social) "
+            f"AND publication-date>={since} SORT BY publication-date DESC"
+        ),
+        "fields": [
+            "publication-number", "title-proc", "description-proc", "buyer-name", "buyer-city", "buyer-country",
+            "publication-date", "deadline-receipt-tender-date-lot", "official-language", "notice-type",
+        ],
+        "page": 1,
+        "limit": 100,
+        "paginationMode": "PAGE_NUMBER",
+    }
+    req = urllib.request.Request(
+        TED_SEARCH_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"User-Agent": UA, "Content-Type": "application/json", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        notices = json.loads(resp.read().decode("utf-8", errors="replace")).get("notices") or []
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    items: list[dict[str, Any]] = []
+    for n in notices:
+        number = str(n.get("publication-number") or "")
+        if not number:
+            continue
+        official = {str(lang).upper() for lang in n.get("official-language") or []}
+        if official and not official & languages:
+            continue
+        deadlines = sorted(str(d)[:10] for d in n.get("deadline-receipt-tender-date-lot") or [] if d)
+        if deadlines and deadlines[-1] < today:
+            continue
+        title = _ted_text(n.get("title-proc"))
+        description = _ted_text(n.get("description-proc"))
+        if not TED_WEB_RE.search(f"{title} {description}"):
+            continue
+        buyer = _ted_text(n.get("buyer-name")).split(" / ")[0] or "Acheteur public"
+        city = _ted_text(n.get("buyer-city"), prefer=("mul", "fra", "eng"))
+        country = " / ".join(
+            dict.fromkeys(TED_COUNTRY_LABELS.get(str(c), str(c)) for c in n.get("buyer-country") or [])
+        )
+        published = str(n.get("publication-date") or "")[:10]
+        kind = "Pré-information valant appel à concurrence" if "pin" in str(n.get("notice-type")) else "Avis de marché"
+        body = (
+            f"Acheteur public : {buyer}" + (f" ({city})" if city else "") + "\n"
+            f"Pays : {country}\n"
+            f"{kind} · TED n° {number} · Langue : {', '.join(sorted(official)) or 'non précisée'}\n"
+            f"Publication : {published or 'non précisée'} · Date limite : {deadlines[-1] if deadlines else 'non précisée'}\n\n"
+            f"Objet du marché : {title}\n{description}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=number,
+                url=f"https://ted.europa.eu/fr/notice/-/detail/{number}",
+                title=f"[TED · {country}] {title[:220]}",
+                body=body,
+                author=buyer,
+                published_at=f"{published}T00:00:00Z" if published else "",
+                tags=["TED", "Appel d'offres", *(str(c)[:2] for c in n.get("buyer-country") or [])],
+                meta={"deadline": deadlines[-1] if deadlines else "", "languages": sorted(official)},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
 def fetch_swissdevjobs(src: dict[str, Any]) -> list[dict[str, Any]]:
     """Offres tech en Suisse (swissdevjobs.ch, flux public) : uniquement les postes en télétravail."""
     limit = int(src.get("limit", 25))
@@ -2200,6 +2395,8 @@ FETCHERS = {
     "computrabajo": fetch_computrabajo,
     "programathor": fetch_programathor,
     "simap": fetch_simap,
+    "atexo": fetch_atexo,
+    "ted": fetch_ted,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,
     "github_bounties": fetch_github_bounties,

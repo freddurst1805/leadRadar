@@ -473,7 +473,7 @@ class LeadAnalyzer:
             "parce qu'elle n'est pas sur WordPress.\n"
             "- SEO : le SEO technique (audit, indexation, vitesse, migration, données structurées) est dans le métier ; "
             "le marketing pur (rédaction de contenu, netlinking, publicité SEA/Ads, réseaux sociaux) reste à 0-3.\n"
-            "- Marchés prioritaires (meilleure rémunération) : France, Suisse, Chili, Belgique et Québec (pas le reste "
+            "- Marchés prioritaires (meilleure rémunération) : France (outre-mer compris), Suisse, Chili, Belgique, Luxembourg, Monaco et Québec (pas le reste "
             "du Canada). +1 si le client ou la mission y est situé.\n"
             "- Disponibilité à temps partiel uniquement : -2 pour un poste salarié exigeant un temps plein, "
             "sauf s'il accepte le temps partiel ou le freelance.\n"

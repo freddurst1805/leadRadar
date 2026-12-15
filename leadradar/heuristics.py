@@ -108,7 +108,15 @@ NEGATIVE_PATTERNS: list[tuple[re.Pattern, int, str]] = [
 ]
 
 
-# --- Marchés prioritaires (meilleure rémunération) : France, Suisse, Chili, Belgique, Québec ---
+# --- Marchés prioritaires (meilleure rémunération) : France (outre-mer et Genevois compris), Suisse, Chili,
+# Belgique, Québec, Monaco, Luxembourg ---
+# « Monaco Editor » (l'éditeur de code de VS Code) et la police Monaco ne désignent pas la principauté.
+# Monte-Carlo est écarté : c'est aussi une méthode de calcul courante, et les entreprises qui y sont
+# installées écrivent presque toujours « Monaco » dans leur adresse.
+# Outre-mer : les annonces du BOAMP de ces territoires n'écrivent presque jamais « France ». Mots écartés car
+# ambigus : « DOM » seul (Document Object Model), « Cayenne » (la Porsche), « Saint-Martin » et « Saint-Pierre »
+# seuls (communes de métropole, mais aussi villes anglophones), « Paita » (ville du Pérou), « Caledonia » (Écosse),
+# « Strassen » (« rues » en allemand). La Réunion est repérée à part, en respectant la casse (voir plus bas).
 TARGET_MARKET_RE = re.compile(
     r"\b(france|français|française|french|paris|lyon|marseille|toulouse|bordeaux|nantes|lille|rennes|strasbourg|"
     r"montpellier|suisse|switzerland|swiss|schweiz|romandie|genève|geneve|geneva|lausanne|zurich|zürich|bern|berne|"
@@ -117,14 +125,34 @@ TARGET_MARKET_RE = re.compile(
     r"belgique|belgium|belges?|belgian|belgië|belgien|bruxelles|brussels|brussel|wallonie|wallonia|liège|liege|"
     r"namur|charleroi|mons|louvain-la-neuve|wavre|tournai|nivelles|"
     r"québec|quebec|québécois(es?)?|quebecois|montréal|montreal|laval|gatineau|longueuil|sherbrooke|"
-    r"trois-rivières|lévis)\b|\bCHF\b",
+    r"trois-rivières|lévis|"
+    r"monaco(?![\s-]*(editor|font))|monégasques?|monegasques?|fontvieille|la condamine|"
+    # Luxembourg
+    r"luxembourg|luxembourgeois(es?)?|luxemburg|lëtzebuerg|grand-duché|esch-sur-alzette|differdange|dudelange|"
+    r"hesperange|belval|"
+    # Genevois français : clientèle au pouvoir d'achat suisse
+    r"genevois|annemasse|pays de gex|ferney-voltaire|saint-genis-pouilly|thonon|évian|evian|chablais|annecy|"
+    r"haute-savoie|"
+    # Outre-mer : Antilles, Guyane, Saint-Martin, Saint-Barthélemy
+    r"outre-mer|ultramarin(e?s)?|dom-tom|antilles|antillais(es?)?|guadeloupe|guadeloupéen(ne)?s?|"
+    r"pointe-à-pitre|pointe-a-pitre|baie-mahault|les abymes|le gosier|martinique|martiniquais(es?)?|"
+    r"fort-de-france|schoelcher|schœlcher|le lamentin|guyane|guyanais(es?)?|kourou|saint-laurent-du-maroni|"
+    r"matoury|sint[ -]maarten|st[ .-]{0,2}maarten|marigot|grand-case|saint-barthélemy|saint-barthelemy|"
+    r"saint[ -]barths?|st[ .-]{0,2}barth?s?|gustavia|"
+    # Outre-mer : océan Indien, Pacifique, Saint-Pierre-et-Miquelon
+    r"mayotte|mahorais(es?)?|mamoudzou|dzaoudzi|polynésie|polynesie|polynesia|polynésien(ne)?s?|"
+    r"tahiti(en(ne)?s?)?|papeete|punaauia|moorea|bora[ -]?bora|raiatea|îles marquises|iles marquises|xpf|"
+    r"francs? cfp|nouvelle[- ]calédonie|nouvelle[- ]caledonie|new caledonia|calédonien(ne)?s?|caledonien(ne)?s?|"
+    r"nouméa|noumea|dumbéa|dumbea|païta|lifou|saint-pierre-et-miquelon|miquelon)\b|\bCHF\b",
     re.I,
 )
+# « réunion » veut aussi dire « meeting » : l'île n'est reconnue qu'avec sa majuscule (« La Réunion », « à la Réunion »)
+TARGET_MARKET_CASED_RE = re.compile(r"\b([Ll]a R[ée]union|Reunion Island|[Rr]éunionnais(es?)?)\b")
 # Sources dont toutes les annonces viennent d'un marché prioritaire
 # (les appels d'offres publics ont déjà un score de base élevé : pas de bonus en plus)
 TARGET_MARKET_SOURCES = ("codeur", "swissdevjobs")
 # Sources d'appels d'offres publics (score de base élevé, catégorie bounty_tender)
-TENDER_SOURCES = ("boamp", "simap", "mercadopublico", "approch")
+TENDER_SOURCES = ("boamp", "simap", "mercadopublico", "approch", "pmp-lu", "ted-eu")
 
 
 def detect_language(text: str, fallback: str = "en") -> str:
@@ -215,10 +243,14 @@ def score_lead_heuristic(
         signals.append("Combo Sauvetage WordPress")
         cat_votes["web_project"] = cat_votes.get("web_project", 0) + 3
 
-    # Bonus marché prioritaire (France, Suisse, Chili, Belgique, Québec)
-    if TARGET_MARKET_RE.search(text) or any(k in source_id for k in TARGET_MARKET_SOURCES):
+    # Bonus marché prioritaire (France et outre-mer, Suisse, Chili, Belgique, Québec, Monaco, Luxembourg)
+    if (
+        TARGET_MARKET_RE.search(text)
+        or TARGET_MARKET_CASED_RE.search(text)
+        or any(k in source_id for k in TARGET_MARKET_SOURCES)
+    ):
         score += 2
-        signals.append("Marché prioritaire FR/CH/CL/BE/QC")
+        signals.append("Marché prioritaire FR/CH/CL/BE/QC/MC/LU")
 
     for pat, penalty, label in NEGATIVE_PATTERNS:
         if pat.search(text):
