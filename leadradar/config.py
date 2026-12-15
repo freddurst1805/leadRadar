@@ -641,9 +641,29 @@ DEFAULT_SOURCES = [
         # Données ouvertes du SEAO : un fichier par semaine, publié le lundi (pas de flux quotidien)
         "id": "seao-web-qc",
         "type": "seao",
+        "rev": 1,
         "name": "SEAO · Appels d'offres web du Québec (QC)",
         "weeks": 5,
         "min_interval_hours": 12,
+        # Environ un avis web par semaine, publié avec une semaine de retard
+        "silent_after_days": 30,
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
+    # --- Monaco ---
+    {
+        # Journal officiel : une dizaine d'appels d'offres par an, surtout des travaux ; on lit chaque avis récent
+        "id": "journal-monaco-web",
+        "type": "journal_monaco",
+        "rev": 1,
+        "name": "Journal de Monaco · Appels d'offres web (MC)",
+        "max_age_days": 60,
+        "min_interval_hours": 12,
+        # Pas d'avis web depuis 2019 : une source vide est normale (une page changée lève une erreur)
+        "silent_after_days": 365,
         "lang": "fr",
         "group": "francophone",
         "default_category": "bounty_tender",

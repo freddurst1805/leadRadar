@@ -1419,6 +1419,111 @@ def fetch_seao(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+# --------------------------------------------------------------------------- Journal de Monaco (appels d'offres)
+JDM_BASE = "https://journaldemonaco.gouv.mc"
+JDM_SEARCH_URL = (
+    JDM_BASE + "/fr/content/search?SearchText=&filter%5B%5D=attr_theme_s%3A%22Appel+d%27offres%22"
+    "&filter%5B%5D=attr_category_s%3A%22Avis+et+Communiqu%C3%A9s%22&sort=published_desc&page_limit=30"
+)
+JDM_ITEM_RE = re.compile(
+    r'<a href="(/fr/Journaux/[^"]+)" class="result-item"\s*>.*?<span>du ([^<]+)</span>.*?'
+    r'result-item__subtitle">(.*?)</div>',
+    re.S,
+)
+# Pas de « numérique » ni d'« internet » seuls : ils reviennent dans les marchés de matériel et de connectivité
+JDM_WEB_RE = re.compile(
+    r"(\bweb|sites? (?:internet|web)|wordpress|drupal|joomla|typo3|portail|e-?commerce|boutique en ligne|intranet|"
+    r"extranet|\bseo\b|r[ée]f[ée]rencement|applications? (?:web|mobiles?)|plateforme (?:web|num[ée]rique|en ligne)|"
+    r"d[ée]marches? en ligne|t[ée]l[ée]services?)",
+    re.I,
+)
+JDM_DEADLINE_RE = re.compile(
+    r"(?:date limite|remise des (?:offres|plis|candidatures)|r[ée]ception des (?:offres|plis|candidatures)|avant le)"
+    r"[^.;]{0,80}?\b(\d{1,2})(?:er)?\s+(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|"
+    r"novembre|d[ée]cembre)(?:\s+(20\d{2}))?",
+    re.I,
+)
+
+
+def _jdm_deadline(text: str, published: str) -> str:
+    """Dernière date citée près de « date limite », « remise des offres », « avant le »… ; l'année manque parfois
+    (« avant le 28 septembre ») : celle de la publication, ou la suivante si la date tombe avant."""
+    pub_year = int(published[:4]) if published[:4].isdigit() else datetime.now(timezone.utc).year
+    found = []
+    for day, month, year in JDM_DEADLINE_RE.findall(text):
+        iso = _fr_absolute_date(f"{day} {month} {year or pub_year}")
+        if iso and not year and iso[:10] < published[:10]:
+            iso = _fr_absolute_date(f"{day} {month} {pub_year + 1}")
+        if iso:
+            found.append(iso[:10])
+    return max(found) if found else ""
+
+
+def fetch_journal_monaco(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres de Monaco (État, Mairie, CHPG…), publiés au Journal de Monaco, le journal officiel.
+
+    La recherche du site, filtrée sur le thème « Appel d'offres », liste les avis les plus récents d'abord, avec des
+    titres génériques (« Marché public de Services ») : on lit chaque avis récent pour juger son objet et trouver
+    sa date limite. Monaco publie peu (une dizaine d'avis par an, surtout des travaux)."""
+    limit = int(src.get("limit", 25))
+    max_age = int(src.get("max_age_days", 60))
+    raw = http_get_page(JDM_SEARCH_URL, max_age_hours=float(src.get("min_interval_hours", 12)))
+    if "search-results__content" not in raw:
+        raise _page_changed("journaldemonaco.gouv.mc")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=max_age)).strftime("%Y-%m-%d")
+    items: list[dict[str, Any]] = []
+    for path, date_txt, subtitle in JDM_ITEM_RE.findall(raw):
+        published = _fr_absolute_date(date_txt)
+        if not published or published[:10] < cutoff:
+            continue
+        if re.search(r"\b(erratum|rectificati|annulation|infructueu|attribution)", path, re.I):
+            continue
+        url = JDM_BASE + path
+        try:
+            page = http_get_page(url, max_age_hours=24 * 7)  # un avis publié ne change plus
+        except Exception:  # un avis illisible ne doit pas bloquer les autres
+            continue
+        title = _atexo_field(r"<h1[^>]*>(.*?)</h1>", page) or html.unescape(subtitle).strip()
+        start = page.find("</h1>")
+        end = page.find("nav-toolbar--article", start)
+        text = clean_html(page[start:end if end > 0 else None], 20000)
+        text = text[text.find("Section I"):] if "Section I" in text else text
+        m = re.search(r"Section II\b.*?(?=Section III\b|$)", text, re.S)
+        objet = m.group(0) if m else text[:1500]
+        if not JDM_WEB_RE.search(f"{title} {objet}"):
+            continue
+        deadline = _jdm_deadline(text, published)
+        if deadline and deadline < today:
+            continue
+        intitule = re.search(r"Intitul[ée]\s*:\s*(.+?)\s*(?:II\.1\.2|$)", objet, re.S)
+        name = WS_RE.sub(" ", intitule.group(1)).strip(" .") if intitule else title
+        buyer = re.search(r"Personne responsable du March[ée]\s*:\s*([^\n]+)", text)
+        author = WS_RE.sub(" ", buyer.group(1)).strip(" .") if buyer else "Principauté de Monaco"
+        body = (
+            f"Acheteur public : {author}\n"
+            "Pays : Monaco\n"
+            f"Publication : {published[:10]} (Journal de Monaco) · Date limite : {deadline or 'voir l’avis'}\n\n"
+            f"Objet du marché : {name}\n\n{objet[:1800]}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=path,
+                url=url,
+                title=f"[Journal de Monaco] {name[:230]}",
+                body=body,
+                author=author,
+                published_at=published,
+                tags=["Journal de Monaco", "Appel d'offres", "MC"],
+                meta={"deadline": deadline},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
 def fetch_swissdevjobs(src: dict[str, Any]) -> list[dict[str, Any]]:
     """Offres tech en Suisse (swissdevjobs.ch, flux public) : uniquement les postes en télétravail."""
     limit = int(src.get("limit", 25))
@@ -2755,6 +2860,7 @@ FETCHERS = {
     "ted": fetch_ted,
     "bosa": fetch_bosa,
     "seao": fetch_seao,
+    "journal_monaco": fetch_journal_monaco,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,
     "github_bounties": fetch_github_bounties,
