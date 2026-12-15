@@ -169,6 +169,7 @@ TARGET_MARKET_SOURCES = ("codeur", "swissdevjobs")
 # Sources d'appels d'offres publics (score de base élevé, catégorie bounty_tender)
 TENDER_SOURCES = (
     "boamp", "simap", "mercadopublico", "approch", "pmp-lu", "ted-eu", "bosa", "seao", "monaco", "upu", "eitfood",
+    "ungm", "eitrawmaterials", "eiturbanmobility", "mercatorocean", "iucn", "marchespublics-nc",
 )
 
 

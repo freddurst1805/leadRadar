@@ -6,6 +6,7 @@ import concurrent.futures as cf
 import email.utils
 import gzip
 import html
+import http.cookiejar
 import json
 import logging
 import re
@@ -1525,11 +1526,12 @@ def fetch_journal_monaco(src: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- Organisations internationales
-# L'UPU (Berne) et EIT Food (UE) publient leurs appels d'offres sur leur propre site. On y répond par e-mail, sans
-# signature électronique qualifiée (eIDAS), ce qui ouvre ces marchés à une agence suisse comme à un freelance.
+# Organisations internationales et communautés EIT qui publient leurs appels sur leur propre site ou sur UNGM. On y
+# répond le plus souvent par e-mail, sans signature électronique qualifiée (eIDAS), ce qui ouvre ces marchés à une
+# agence suisse comme à un freelance.
 INTL_WEB_RE = re.compile(
     r"(\bweb|wordpress|drupal|typo3|craft ?cms|\bcms\b|content management|portal|e-?commerce|online platform|"
-    r"digital platform|intranet|extranet|\bseo\b|search engine|digital support)",
+    r"digital platform|intranet|extranet|\bseo\b|search engine|digital support|site internet)",
     re.I,
 )
 _EN_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -1669,6 +1671,516 @@ def fetch_eitfood(src: dict[str, Any]) -> list[dict[str, Any]]:
                 author="EIT Food",
                 tags=["EIT Food", "Appel d'offres", "UE", "Organisation internationale"],
                 meta={"deadline": deadline},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+UNGM_BASE = "https://www.ungm.org"
+# Mots cherchés dans le titre des avis (UNGM ignore un filtre de moins de 5 lettres)
+UNGM_TERMS = (
+    "website", "web portal", "web application", "web-based", "web platform", "Drupal", "WordPress",
+    "content management", "intranet", "digital platform", "online platform", "e-commerce", "site web", "site internet",
+)
+# Pays bénéficiaires où un prestataire étranger a sa chance : sièges des organisations (Genève, Vienne, La Haye,
+# Bonn, Copenhague, Rome, Montréal, New York…), « Multiple destinations » (appels des sièges) et marchés cibles.
+# Les bureaux de pays (PNUD Maldives, OIT Laos…) cherchent surtout des entreprises ou des consultants locaux.
+UNGM_COUNTRIES = (
+    "Multiple destinations", "Switzerland", "France", "Belgium", "Luxembourg", "Monaco", "Canada", "Chile",
+    "Austria", "Germany", "Netherlands", "Denmark", "Italy", "Spain", "Portugal", "Hungary", "United States of America",
+    "French Guiana", "Guadeloupe", "Martinique", "Reunion", "Mayotte", "New Caledonia", "French Polynesia",
+    "Saint Pierre and Miquelon",
+)
+# « Submitted via the e-procurement portal », « digital platform workers » : pas des marchés web
+UNGM_NOT_WEB_RE = re.compile(r"(procurement|tender|supplier|submission|bidding) portal|platform (work|econom)", re.I)
+UNGM_ROW_RE = re.compile(r'<div role="row"[^>]*\bdata-noticeid="(\d+)"')
+
+
+def _ungm_date(txt: str) -> str:
+    """« 02-Feb-2027 18:00 (GMT 1.00) » → 2027-02-02 ; vide si la date n'est pas reconnue."""
+    m = re.search(r"\b(\d{1,2})-([A-Za-z]{3})-(20\d{2})\b", txt or "")
+    if not m:
+        return ""
+    month = next((i + 1 for i, prefix in enumerate(_EN_MONTHS) if m.group(2).lower() == prefix), 0)
+    try:
+        return datetime(int(m.group(3)), month, int(m.group(1))).strftime("%Y-%m-%d")
+    except ValueError:
+        return ""
+
+
+def _ungm_open(opener: urllib.request.OpenerDirector, url: str, data: bytes | None = None,
+               headers: dict[str, str] | None = None) -> str:
+    hdrs = {"User-Agent": UA, "Accept-Encoding": "gzip", "Accept-Language": "en;q=0.9"}
+    hdrs.update(headers or {})
+    with opener.open(urllib.request.Request(url, data=data, headers=hdrs), timeout=40) as resp:
+        raw = resp.read()
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    return raw.decode("utf-8", "replace")
+
+
+def _ungm_search_pages(terms: tuple[str, ...] | list[str], max_age_hours: float) -> dict[str, str]:
+    """Résultats de la recherche publique d'UNGM (avis ouverts), un mot à la fois, gardés `max_age_hours`.
+
+    La page publique donne à chaque visiteur un jeton anti-falsification et un cookie ; la recherche s'appelle
+    ensuite comme le fait le navigateur. UNGM limite le débit (HTTP 429) : une pause sépare les requêtes, et un
+    refus arrête la série sans perdre les résultats déjà lus."""
+    now = time.time()
+    pages: dict[str, str] = {}
+    missing: list[str] = []
+    with _PAGE_CACHE_LOCK:
+        for term in terms:
+            hit = _PAGE_CACHE.get(f"ungm-search:{term}")
+            if hit and now - hit[0] < max_age_hours * 3600:
+                pages[term] = hit[1]
+            else:
+                missing.append(term)
+    if not missing:
+        return pages
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    page = _ungm_open(opener, UNGM_BASE + "/Public/Notice")
+    m = re.search(r'name="__RequestVerificationToken" type="hidden" value="([^"]+)"', page)
+    if not m:
+        raise _page_changed("ungm.org")
+    headers = {"Content-Type": "application/json", "RequestVerificationToken": m.group(1),
+               "X-Requested-With": "XMLHttpRequest"}
+    for n, term in enumerate(missing):
+        options = {
+            "PageIndex": 0, "PageSize": 15, "Title": term, "Description": "", "Reference": "", "PublishedFrom": "",
+            "PublishedTo": "", "DeadlineFrom": "", "DeadlineTo": "", "Countries": [], "Agencies": [], "UNSPSCs": [],
+            "NoticeTypes": [], "SortField": "DatePublished", "SortAscending": False, "isPicker": False,
+            "IsSustainable": False, "IsActive": True, "NoticeDisplayType": None,
+            "NoticeSearchTotalLabelId": "noticeSearchTotal", "TypeOfCompetitions": [],
+        }
+        result = ""
+        try:
+            for page_index in range(3):  # 15 avis par page ; au-delà, le mot est trop vague
+                time.sleep(0.0 if n == 0 and page_index == 0 else 1.5)
+                options["PageIndex"] = page_index
+                chunk = _ungm_open(opener, UNGM_BASE + "/Public/Notice/Search", json.dumps(options).encode(), headers)
+                result += chunk
+                if len(UNGM_ROW_RE.findall(chunk)) < 15:
+                    break
+        except (urllib.error.URLError, TimeoutError) as e:
+            # 429, ou connexion coupée quand le site freine les visites répétées : on garde ce qui est déjà lu
+            if isinstance(e, urllib.error.HTTPError) and e.code != 429:
+                raise
+            log.info("UNGM : recherche interrompue après %d mots (%s)", n, short_error(e))
+            break
+        pages[term] = result
+        with _PAGE_CACHE_LOCK:
+            _PAGE_CACHE[f"ungm-search:{term}"] = (now, result)
+    if not pages:
+        raise RuntimeError("ungm.org : le site limite les visites répétées, nouvel essai à la prochaine collecte")
+    return pages
+
+
+def fetch_ungm(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Avis ouverts du United Nations Global Marketplace (ungm.org) qui concernent le web.
+
+    Une cinquantaine d'appels web par an sur l'ensemble de l'ONU, dont une trentaine des sièges (OMS, OIT, OIM,
+    OMM, UIT, OMPI, OMC, UNOPS, HCR à Genève ; Conseil de l'Europe, OSCE, OIAC, OACI…). On garde les pays où un
+    prestataire étranger peut répondre (`countries`, ou ["*"] pour tous). Le dossier se lit sans compte ; l'offre
+    part le plus souvent par e-mail, parfois par la plateforme de l'agence (inscription UNGM « Basic » gratuite)."""
+    limit = int(src.get("limit", 25))
+    countries = src.get("countries") or UNGM_COUNTRIES
+    all_countries = "*" in countries
+    wanted = {c.lower() for c in countries}
+    pages = _ungm_search_pages(src.get("terms") or UNGM_TERMS, float(src.get("min_interval_hours", 12)))
+    # Une recherche sans résultat renvoie quand même le script de la liste ; sans lui ni avis, le site a changé
+    if not any(UNGM_ROW_RE.search(p) or "lblNoticeSearchTotalSelector" in p for p in pages.values()):
+        raise _page_changed("ungm.org")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    def field(pattern: str, chunk: str) -> str:
+        m = re.search(pattern, chunk, re.S)
+        return WS_RE.sub(" ", html.unescape(TAG_RE.sub(" ", m.group(1)))).strip() if m else ""
+
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    for result in pages.values():
+        starts = list(UNGM_ROW_RE.finditer(result))
+        for i, row_m in enumerate(starts):
+            nid = row_m.group(1)
+            if nid in seen:
+                continue
+            seen.add(nid)
+            row = result[row_m.end(): starts[i + 1].start() if i + 1 < len(starts) else len(result)]
+            title = field(r'ungm-title--small">(.*?)</span>', row)
+            country = field(r'data-description="Reference">.*?</div>\s*<div role="cell" class="tableCell">\s*<span>(.*?)</span>', row)
+            if not title:
+                raise _page_changed("ungm.org")
+            if not INTL_WEB_RE.search(title) or UNGM_NOT_WEB_RE.search(title):
+                continue
+            if not all_countries and country.lower() not in wanted:
+                continue
+            deadline_txt = field(r'data-description="Deadline">\s*<span>(.*?)</span>', row)
+            deadline = _ungm_date(deadline_txt)
+            if deadline and deadline < today:
+                continue
+            published = _ungm_date(field(r'data-description="Deadline">.*?</div>\s*<div role="cell" class="tableCell">\s*<span>(.*?)</span>', row))
+            agency = field(r'resultAgency">\s*<span>(.*?)</span>', row) or "ONU"
+            notice_type = field(r"<label for='[^']*'>(.*?)</label>", row)
+            ref = field(r'data-description="Reference">\s*<span>(.*?)</span>', row)
+            url = f"{UNGM_BASE}/Public/Notice/{nid}"
+            summary, registration = "", ""
+            try:
+                page = http_get_page(url, max_age_hours=24 * 7)
+                d = re.search(r'<div class="title">Description</div>(.*?)(?:<div class="accessibilityTabs"|$)', page, re.S)
+                summary = clean_html(d.group(1), 1800) if d else ""
+                registration = field(r'Registration level:</span>\s*<span class="value">(.*?)</span>', page)
+            except Exception:  # sans le résumé, le titre suffit
+                pass
+            body = (
+                f"Acheteur : {agency} (système des Nations unies et organisations partenaires, via UNGM)\n"
+                f"Pays bénéficiaire : {country or 'non précisé'}\n"
+                f"{notice_type or 'Avis'} {ref} · Date limite : {deadline_txt or 'voir la page'}\n"
+                f"Dossier sur la page de l'avis (onglet Documents) ; dépôt selon le dossier, souvent par e-mail"
+                f"{f' ; inscription gratuite à UNGM demandée (niveau {registration})' if registration else ''}\n\n"
+                f"Objet du marché : {title}\n\n{summary}"
+            )
+            items.append(
+                build_lead(
+                    src,
+                    external_key=nid,
+                    url=url,
+                    title=f"[UNGM · {agency}] {title[:220]}",
+                    body=body,
+                    author=agency,
+                    published_at=f"{published}T00:00:00Z" if published else "",
+                    tags=["UNGM", agency, "Appel d'offres", "Organisation internationale", country],
+                    meta={"deadline": deadline, "reference": ref, "country": country, "notice_type": notice_type},
+                )
+            )
+            if len(items) >= limit:
+                return items
+    return items
+
+
+EITRM_BASE = "https://eitrawmaterials.eu"
+EITRM_PROCUREMENT_URL = EITRM_BASE + "/about-us/procurement"
+# Les communautés EIT et Mercator Ocean achètent surtout des événements, du conseil et de la formation ; on garde le
+# numérique (sites, plateformes, applications, LMS, logiciel, marketing digital), plus large que INTL_WEB_RE
+INTL_IT_RE = re.compile(
+    r"(\bweb|website|wordpress|\bwp\b|drupal|\bcms\b|portal|software|platform|learning management|\blms\b|"
+    r"\bapp\b|application development|digital marketing|\bseo\b|search engine|front-?end|it[- ]services|intranet|"
+    r"e-?commerce|hris)",
+    re.I,
+)
+_NUM_DATE_RE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})\b")
+
+
+def _any_date(txt: str) -> str:
+    """Première date du texte, en anglais (« 9 November 2026 ») ou en chiffres (« 24.08.2026 », « 2026-08-24 »)."""
+    found: list[tuple[int, str]] = []
+    m = _NUM_DATE_RE.search(txt or "")
+    if m:
+        y, mo, d = (m.group(3), m.group(2), m.group(1)) if m.group(1) else (m.group(4), m.group(5), m.group(6))
+        try:
+            found.append((m.start(), datetime(int(y), int(mo), int(d)).strftime("%Y-%m-%d")))
+        except ValueError:
+            pass
+    m = _EN_DATE_RE.search(txt or "")
+    if m:
+        en = _en_date(txt[m.start():])
+        if en:
+            found.append((m.start(), en))
+    return min(found)[1] if found else ""
+
+
+def _submission_deadline(text: str) -> str:
+    """Date limite de dépôt des offres dans le texte d'un appel (et non celle des questions)."""
+    for m in re.finditer(r"([^|.:]{0,90}deadline[^|:]{0,90}):?\s*\|?\s*([^|]{0,80})", text, re.I):
+        label = m.group(1).lower()
+        if re.search(r"question|clarification|request", label):
+            continue
+        date = _any_date(m.group(2)) or _any_date(label)
+        if date:
+            return date
+    return ""
+
+
+def fetch_eitrawmaterials(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres d'EIT RawMaterials (Berlin), communauté de l'Institut européen d'innovation et de technologie.
+
+    Trois appels par mois environ, dont six à huit par an dans le numérique (plateformes, LMS, maintenance logicielle,
+    marketing digital). Les petits marchés se déposent par e-mail ; les plus gros passent par le portail allemand
+    DTVP (inscription gratuite). La page ne montre que les dix derniers appels."""
+    limit = int(src.get("limit", 25))
+    raw = http_get_page(EITRM_PROCUREMENT_URL, max_age_hours=float(src.get("min_interval_hours", 12)))
+    cards = re.findall(
+        r'<a class="card__link" href="(/[^"]+)">\s*<span>(.*?)</span>.*?<time datetime="([^"]+)"', raw, re.S
+    )
+    if not cards:
+        raise _page_changed("eitrawmaterials.eu")
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    max_age = float(src.get("max_age_days", 90))
+    items: list[dict[str, Any]] = []
+    for path, title_raw, published in cards:
+        title = WS_RE.sub(" ", html.unescape(TAG_RE.sub(" ", title_raw))).strip()
+        if re.search(r"\bclosed\b|\bawarded\b|cancel", title, re.I) or not INTL_IT_RE.search(title):
+            continue
+        pub_iso = parse_dt_iso(published)
+        url = EITRM_BASE + path
+        try:
+            page = http_get_page(url, max_age_hours=24 * 3)
+        except Exception as e:  # sans la fiche, impossible de connaître la date limite : on réessaiera
+            log.info("EIT RawMaterials : fiche %s illisible (%s)", path, short_error(e))
+            continue
+        m = re.search(r'<div class="detail__content">(.*?)(?:<div class="detail__related"|</article>)', page, re.S)
+        content = m.group(1) if m else page
+        text = re.sub(r"\s*\n\s*", "\n", clean_html(content, 12000))
+        plain = WS_RE.sub(" ", html.unescape(TAG_RE.sub(" | ", content)))
+        deadline = _submission_deadline(plain)
+        if deadline and deadline < today:
+            continue
+        if not deadline and (now - datetime.fromisoformat(pub_iso.replace("Z", "+00:00"))).days > max_age:
+            continue
+        if re.search(r"dtvp", plain, re.I):
+            how = "Dépôt sur le portail allemand DTVP (inscription gratuite)"
+        elif re.search(r"[\w.+-]+@eitrawmaterials\.eu", plain):
+            how = "Dépôt par e-mail : " + re.search(r"[\w.+-]+@eitrawmaterials\.eu", plain).group(0)
+        else:
+            how = "Modalités de dépôt sur la page de l'appel"
+        body = (
+            "Acheteur : EIT RawMaterials (Institut européen d'innovation et de technologie), Berlin\n"
+            "Pays : Union européenne\n"
+            f"Appel d'offres · Date limite : {deadline or 'voir la page'}\n"
+            f"{how}\n\n"
+            f"Objet du marché : {title}\n\n{text[:1800]}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=path,
+                url=url,
+                title=f"[EIT RawMaterials] {title[:225]}",
+                body=body,
+                author="EIT RawMaterials",
+                published_at=pub_iso,
+                tags=["EIT RawMaterials", "Appel d'offres", "UE", "Organisation internationale"],
+                meta={"deadline": deadline},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+EITUM_API_URL = (
+    "https://www.eiturbanmobility.eu/wp-json/wp/v2/request-for-proposal"
+    "?per_page=100&status-request=832&_fields=id,date,link,title,content"  # 832 = « Open request »
+)
+
+
+def fetch_eiturbanmobility(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres (« Requests for proposals ») d'EIT Urban Mobility (Barcelone), communauté de l'EIT.
+
+    Près de 90 appels par an, dont une dizaine dans le numérique : maintenance de sa plateforme WordPress de
+    cours en ligne, stratégie de site web, plateformes communautaires, applications (budgets de 30 à 40 k€ par an).
+    L'offre part par e-mail (PDF signé, scanné), sans signature qualifiée. Liste lue par l'API WordPress publique
+    du site, limitée aux appels ouverts."""
+    limit = int(src.get("limit", 25))
+    raw = http_get_page(EITUM_API_URL, max_age_hours=float(src.get("min_interval_hours", 12)))
+    try:
+        posts = json.loads(raw)
+    except ValueError:
+        raise RuntimeError("eiturbanmobility.eu : réponse illisible (page d'erreur ou protection anti-robot ?)")
+    if not isinstance(posts, list):
+        raise _page_changed("eiturbanmobility.eu")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    items: list[dict[str, Any]] = []
+    for post in posts:
+        title = WS_RE.sub(" ", html.unescape(TAG_RE.sub(" ", (post.get("title") or {}).get("rendered") or ""))).strip()
+        url = post.get("link") or ""
+        if not title or not url or not INTL_IT_RE.search(title):
+            continue
+        content = (post.get("content") or {}).get("rendered") or ""
+        plain = WS_RE.sub(" ", html.unescape(TAG_RE.sub(" | ", content)))
+        m = re.search(r"Deadline[^:|]{0,60}:\s*(?:\|\s*)*(\d{1,2}\s+[A-Za-z]{3,9}\s+20\d{2})", plain, re.I)
+        deadline = _en_date(m.group(1)) if m else _submission_deadline(plain)
+        if deadline and deadline < today:
+            continue
+        mail = re.search(r"[\w.+-]+@eiturbanmobility\.eu", plain)
+        how = (
+            f"Dépôt par e-mail ({mail.group(0) if mail else 'adresse dans le dossier'}) : formulaire de soumission et "
+            "déclaration signés, scannés en PDF"
+        )
+        # Certains appels excluent les personnes physiques : il faut alors répondre avec une société (l'agence)
+        if re.search(r"natural persons?\W+(?:\w+\W+){0,4}(?:not|cannot|excluded|ineligible)|"
+                     r"(?:not open|not eligible)\W+(?:\w+\W+){0,3}(?:individuals|natural persons|freelancers)", plain, re.I):
+            how += "\nPersonnes physiques exclues : répondre avec une société"
+        text = re.sub(r"\s*\n\s*", "\n", clean_html(content, 1800))
+        body = (
+            "Acheteur : EIT Urban Mobility (Institut européen d'innovation et de technologie), Barcelone\n"
+            "Pays : Union européenne\n"
+            f"Appel d'offres · Date limite : {deadline or 'voir la page'}\n"
+            f"{how}\n\n"
+            f"Objet du marché : {title}\n\n{text}"
+        )
+        published = str(post.get("date") or "")
+        items.append(
+            build_lead(
+                src,
+                external_key=str(post.get("id") or url),
+                url=url,
+                title=f"[EIT Urban Mobility] {title[:220]}",
+                body=body,
+                author="EIT Urban Mobility",
+                published_at=parse_dt_iso(published) if published else "",
+                tags=["EIT Urban Mobility", "Appel d'offres", "UE", "Organisation internationale"],
+                meta={"deadline": deadline},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+MERCATOR_BASE = "https://www.mercator-ocean.eu"
+# 2426 = « Open » ; l'état reste « Open » quelques jours après la clôture : la date limite se lit sur la fiche
+MERCATOR_API_URL = MERCATOR_BASE + "/wp-json/wp/v2/tender?per_page=100&tenders-state=2426&_fields=id,date,link,title"
+
+
+def fetch_mercatorocean(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres de Mercator Ocean International (Toulouse), opérateur du service marin Copernicus.
+
+    Environ 45 appels par an, dont une douzaine web : SEO et gestion de ses sites, outils web front-end, applications
+    web et mobiles, plateformes (montants de 50 à 210 k€). Avis en anglais, droit français des marchés publics, dépôt
+    sur sa plateforme achatpublic.com (inscription gratuite, en français). Absent du BOAMP, parfois sur TED."""
+    limit = int(src.get("limit", 25))
+    raw = http_get_page(MERCATOR_API_URL, max_age_hours=float(src.get("min_interval_hours", 12)))
+    try:
+        posts = json.loads(raw)
+    except ValueError:
+        raise RuntimeError("mercator-ocean.eu : réponse illisible (page d'erreur ou protection anti-robot ?)")
+    if not isinstance(posts, list):
+        raise _page_changed("mercator-ocean.eu")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    items: list[dict[str, Any]] = []
+    for post in posts:
+        title = WS_RE.sub(" ", html.unescape(TAG_RE.sub(" ", (post.get("title") or {}).get("rendered") or ""))).strip()
+        url = post.get("link") or ""
+        if not title or not url or not (INTL_IT_RE.search(title) or INTL_WEB_RE.search(title)):
+            continue
+        try:
+            page = http_get_page(url, max_age_hours=24)
+        except Exception as e:  # sans la fiche, pas de date limite : on réessaiera à la prochaine collecte
+            log.info("Mercator Ocean : fiche %s illisible (%s)", url, short_error(e))
+            continue
+        plain = WS_RE.sub(" ", html.unescape(TAG_RE.sub(" | ", re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", page, flags=re.S))))
+
+        def field(label: str) -> str:
+            m = re.search(rf"{label}\s*(?:\|\s*)+([^|]+?)\s*\|", plain)
+            return m.group(1).strip() if m else ""
+
+        deadline = _en_date(field("Closing date"))
+        if deadline and deadline < today:
+            continue
+        published = str(post.get("date") or "")
+        # Fiche sans date de clôture : on ne garde l'appel « Open » que s'il est récent
+        if not deadline and published[:10] < (datetime.now(timezone.utc) - timedelta(days=float(src.get("max_age_days", 60)))).strftime("%Y-%m-%d"):
+            continue
+        ref, amount, duration = field("Reference"), field("Maximum amount"), field("Estimated duration")
+        duration = f"{duration} mois" if duration.isdigit() else ("" if duration.lower() in ("months", "not set") else duration)
+        apply = re.search(r'href="(https://[^"]*achatpublic\.com[^"]*)"', page)
+        anchor = max(plain.find("Closing date"), plain.find("Maximum amount"), plain.find("Reference"))
+        start = plain.find(title[:50], anchor) if anchor >= 0 else -1
+        summary = plain[start + len(title): start + len(title) + 1500] if start >= 0 else ""
+        summary = re.split(r"Click here to apply|To see the description", summary)[0].strip(" |").replace(" | ", "\n")
+        body = (
+            "Acheteur : Mercator Ocean International (Toulouse), service marin Copernicus\n"
+            "Pays : France (organisation intergouvernementale)\n"
+            f"Appel d'offres {ref} · Date limite : {deadline or 'voir la page'}"
+            + (f" · Montant maximum : {amount} €" if amount and amount.lower() != "not set" else "")
+            + (f" · Durée : {duration}" if duration else "")
+            + "\n"
+            "Dépôt sur la plateforme achatpublic.com de Mercator Ocean (inscription gratuite, interface en français)"
+            + (f" : {html.unescape(apply.group(1))}" if apply else "") + "\n\n"
+            f"Objet du marché : {title}\n\n{summary}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=str(post.get("id") or url),
+                url=url,
+                title=f"[Mercator Ocean] {title[:225]}",
+                body=body,
+                author="Mercator Ocean International",
+                published_at=parse_dt_iso(published) if published else "",
+                tags=["Mercator Ocean", "Copernicus", "Appel d'offres", "FR", "Organisation internationale"],
+                meta={"deadline": deadline, "reference": ref, "amount": amount},
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+IUCN_PROCUREMENT_BASE = "https://procurement.iucn.org"
+# « format=json » : sans lui, l'API (Django REST Framework) répond en HTML à un en-tête Accept de page web
+IUCN_LIST_URL = IUCN_PROCUREMENT_BASE + "/api/procurement/public-list/?format=json"
+
+
+def fetch_iucn(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Consultations de l'UICN (Union internationale pour la conservation de la nature, Gland) sur son portail achats.
+
+    Le portail, ouvert en mai 2026, publie toutes ses procédures ouvertes (~370 en sept mois, siège et bureaux
+    régionaux), dont quelques sites web par an, souvent sous 25 000 CHF. La liste se lit sans compte (JSON public) ;
+    répondre demande une inscription gratuite au portail. L'ancienne page iucn.org est derrière un défi anti-robot."""
+    limit = int(src.get("limit", 25))
+    raw = http_get_page(IUCN_LIST_URL, max_age_hours=float(src.get("min_interval_hours", 12)))
+    try:
+        rows = json.loads(raw)
+    except ValueError:
+        raise RuntimeError("procurement.iucn.org : réponse illisible (page d'erreur ou protection anti-robot ?)")
+    if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
+        raise _page_changed("procurement.iucn.org")
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        title = WS_RE.sub(" ", str(r.get("short_title") or r.get("name") or "")).strip()
+        if not title or not INTL_WEB_RE.search(title):
+            continue
+        # Ouvertes : en attente des offres, ou préqualification en cours (sa date limite vient alors d'abord)
+        stage = str(r.get("stage") or "")
+        if stage not in ("awaiting_proposals", "pre_qualification_started"):
+            continue
+        deadline_iso = str(r.get("tech_financial_response_deadline") or r.get("pre_qualification_response_deadline") or "")
+        if stage == "pre_qualification_started" and r.get("pre_qualification_response_deadline"):
+            deadline_iso = str(r["pre_qualification_response_deadline"])
+        if not deadline_iso or deadline_iso < now_iso:
+            continue
+        deadline = deadline_iso[:10]
+        value = str(r.get("total_value_of_procurement") or "")
+        country = str(r.get("country_of_performance") or "")
+        office = str(r.get("nav_company") or "UICN")
+        ref = str(r.get("unique_reference") or r.get("name") or "")
+        body = (
+            f"Acheteur : UICN ({office})\n"
+            f"Pays d'exécution : {country or 'non précisé'} · Langue du dossier : {r.get('language_of_documents') or 'non précisée'}\n"
+            f"Appel d'offres {ref} · Date limite : {deadline}"
+            + (f" · Questions jusqu'au {str(r['question_deadline'])[:10]}" if r.get("question_deadline") else "")
+            + "\n"
+            f"Montant : {value or 'non précisé'} · Durée prévue : {r.get('expected_contract_duration') or 'non précisée'}"
+            f" · Type : {r.get('type') or 'non précisé'}\n"
+            "Dossier et dépôt sur le portail achats de l'UICN (inscription gratuite)\n\n"
+            f"Objet du marché : {title}"
+        )
+        items.append(
+            build_lead(
+                src,
+                external_key=str(r.get("id") or ref),
+                url=f"{IUCN_PROCUREMENT_BASE}/procurement/bidder/detail?id={r.get('id')}",
+                title=f"[UICN] {title[:240]}",
+                body=body,
+                author=f"UICN · {office}",
+                published_at=parse_dt_iso(r.get("date_modified")) if r.get("date_modified") else "",
+                tags=["UICN", "Appel d'offres", "Organisation internationale", country],
+                meta={"deadline": deadline, "reference": ref, "value": value, "country": country},
             )
         )
         if len(items) >= limit:
@@ -3015,6 +3527,11 @@ FETCHERS = {
     "journal_monaco": fetch_journal_monaco,
     "upu": fetch_upu,
     "eitfood": fetch_eitfood,
+    "ungm": fetch_ungm,
+    "eitrawmaterials": fetch_eitrawmaterials,
+    "eiturbanmobility": fetch_eiturbanmobility,
+    "mercatorocean": fetch_mercatorocean,
+    "iucn": fetch_iucn,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,
     "github_bounties": fetch_github_bounties,
