@@ -598,6 +598,20 @@ DEFAULT_SOURCES = [
         "enabled": True,
     },
     {
+        # Petits marchés belges compris (sous les seuils européens, absents de TED). API non documentée du site
+        # public : le collecteur prend le jeton anonyme que le site donne à chaque visiteur.
+        "id": "bosa-web-be",
+        "type": "bosa",
+        "name": "publicprocurement.be · Appels d'offres web belges (avis en FR/EN)",
+        "languages": ["FR", "EN"],
+        "max_age_days": 60,
+        "lang": "fr",
+        "group": "francophone",
+        "default_category": "bounty_tender",
+        "limit": 25,
+        "enabled": True,
+    },
+    {
         "id": "swissdevjobs-remote",
         "type": "swissdevjobs",
         "name": "SwissDevJobs · Postes tech en télétravail (CH)",

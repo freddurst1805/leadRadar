@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -1118,6 +1119,154 @@ def fetch_ted(src: dict[str, Any]) -> list[dict[str, Any]]:
         )
         if len(items) >= limit:
             break
+    return items
+
+
+BOSA_BASE = "https://www.publicprocurement.be"
+BOSA_NUTS_REGIONS = {"BE1": "Bruxelles-Capitale", "BE2": "Flandre", "BE3": "Wallonie"}
+# Les descriptions belges répètent « soumission en ligne », « via le portail » : un objet web se lit dans le titre,
+# ou bien le marché est classé en services informatiques (CPV 72…) et son texte parle de web.
+BOSA_WEB_TITLE_RE = re.compile(
+    r"(sites? (?:internet|web)|\bwebsites?\b|\bweb\b|wordpress|drupal|joomla|typo3|\bcms\b|portail (?:web|internet)|"
+    r"applications? web|e-?commerce|boutique en ligne|intranet|extranet|\bseo\b|r[ée]f[ée]rencement naturel)",
+    re.I,
+)
+_BOSA_TOKEN: dict[str, Any] = {"value": "", "expires": 0.0}
+_BOSA_TOKEN_LOCK = threading.Lock()
+
+
+def _bosa_token() -> str:
+    """Jeton anonyme du portail public belge, obtenu comme le fait le navigateur de chaque visiteur.
+
+    Le site public lit dans sa propre configuration (env.config.js) les identifiants de son client OAuth, puis
+    demande un jeton « client_credentials ». On fait de même à chaque expiration : ces identifiants ne sont
+    jamais écrits dans le dépôt, et s'ils changent côté site, le prochain appel les relit."""
+    with _BOSA_TOKEN_LOCK:
+        if _BOSA_TOKEN["value"] and time.time() < _BOSA_TOKEN["expires"] - 60:
+            return _BOSA_TOKEN["value"]
+        env = http_get(f"{BOSA_BASE}/env.config.js", headers=PAGE_HEADERS, timeout=20).decode("utf-8", "replace")
+        cfg = dict(re.findall(r"(VITE_AUTH_[A-Z]+):\s*'([^']*)'", env))
+        if not all(cfg.get(k) for k in ("VITE_AUTH_URL", "VITE_AUTH_REALM", "VITE_AUTH_CLIENTID", "VITE_AUTH_CLIENTSECRET")):
+            raise RuntimeError("publicprocurement.be : configuration d'accès introuvable, le site a sans doute changé")
+        token_url = f"{cfg['VITE_AUTH_URL'].rstrip('/')}/realms/{cfg['VITE_AUTH_REALM']}/protocol/openid-connect/token"
+        form = urllib.parse.urlencode({
+            "grant_type": "client_credentials",
+            "scope": "openid",
+            "client_id": cfg["VITE_AUTH_CLIENTID"],
+            "client_secret": cfg["VITE_AUTH_CLIENTSECRET"],
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            token_url, data=form, headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded"}
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            tok = json.loads(resp.read().decode("utf-8", "replace"))
+        if not tok.get("access_token"):
+            raise RuntimeError("publicprocurement.be : jeton d'accès anonyme refusé")
+        _BOSA_TOKEN.update(value=tok["access_token"], expires=time.time() + float(tok.get("expires_in") or 300))
+        return _BOSA_TOKEN["value"]
+
+
+def _bosa_text(items: Any, prefer: tuple[str, ...] = ("FR", "EN")) -> str:
+    """Liste multilingue du portail ([{"language": "FR", "text": "…"}]) → texte en français ou en anglais de préférence."""
+    by_lang = {str(i.get("language") or "").upper(): str(i.get("text") or "") for i in items or [] if isinstance(i, dict)}
+    text = next((by_lang[k] for k in prefer if by_lang.get(k)), next(iter(by_lang.values()), ""))
+    return WS_RE.sub(" ", text).strip()
+
+
+def fetch_bosa(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Appels d'offres belges liés au web (publicprocurement.be, Bulletin des Adjudications), petits marchés compris.
+
+    Recherche plein texte du portail, limitée aux avis dont la date limite n'est pas passée, puis filtres : avis
+    publié en français ou en anglais, marché de services, objet web (même filtre que TED)."""
+    limit = int(src.get("limit", 25))
+    languages = {lang.upper() for lang in src.get("languages") or ["FR", "EN"]}
+    terms = src.get("terms") or [
+        "site internet", "site web", "website", "wordpress", "drupal", "application web", "portail web", "e-commerce",
+    ]
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    token = _bosa_token()
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    last_err: Exception | None = None
+    answered = 0
+    for term in terms:
+        body = {"terms": term, "withActiveSubmissionDeadline": True, "page": 1, "pageSize": int(src.get("page_size", 50))}
+        req = urllib.request.Request(
+            f"{BOSA_BASE}/api/sea/search/publications",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "User-Agent": UA,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Accept-Language": "fr",
+                "BelGov-Trace-Id": str(uuid.uuid4()),
+                "Authorization": f"Bearer {token}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception as e:  # une recherche en échec ne doit pas bloquer les autres mots-clés
+            last_err = e
+            continue
+        if "publications" not in data and "totalCount" not in data:
+            raise _page_changed("publicprocurement.be")
+        answered += 1
+        for p in data.get("publications") or []:
+            wid = str(p.get("publicationWorkspaceId") or "")
+            key = str(p.get("procedureId") or wid)
+            if not wid or key in seen:
+                continue
+            seen.add(key)
+            published_in = {str(lang).upper() for lang in p.get("publicationLanguages") or []}
+            if published_in and not published_in & languages:
+                continue
+            if p.get("natures") and "SERVICES" not in p["natures"]:
+                continue
+            deadline = str(p.get("vaultSubmissionDeadline") or "")[:10]
+            if deadline and deadline < today:
+                continue
+            dossier = p.get("dossier") or {}
+            title = _bosa_text(dossier.get("titles"))
+            description = _bosa_text(dossier.get("descriptions"))
+            cpv_codes = [str(c.get("code") or "") for c in [p.get("cpvMainCode") or {}, *(p.get("cpvAdditionalCodes") or [])]]
+            # 72400000 et 7241xxxx : accès internet, fournisseur d'accès, messagerie (abonnements, pas du développement)
+            it_services = any(
+                code.startswith("72") and code[:8] not in ("72400000", "72410000", "72411000", "72412000")
+                for code in cpv_codes
+            )
+            if not (BOSA_WEB_TITLE_RE.search(title) or (it_services and TED_WEB_RE.search(f"{title} {description}"))):
+                continue
+            buyer = _bosa_text((p.get("organisation") or {}).get("organisationNames")) or "Acheteur public"
+            regions = sorted({BOSA_NUTS_REGIONS.get(str(n)[:3], "") for n in p.get("nutsCodes") or []} - {""})
+            cpv = p.get("cpvMainCode") or {}
+            reference = ", ".join(p.get("publicationReferenceNumbersBDA") or []) or str(dossier.get("referenceNumber") or "")
+            published = str(p.get("publicationDate") or "")[:10]
+            text = (
+                f"Acheteur public : {buyer}\n"
+                f"Pays : Belgique" + (f" ({', '.join(regions)})" if regions else "") + "\n"
+                f"Référence : {reference or 'non précisée'} · Langue de l'avis : {', '.join(sorted(published_in)) or 'non précisée'}\n"
+                f"Publication : {published or 'non précisée'} · Date limite : {deadline or 'non précisée'}\n"
+                + (f"Code CPV : {cpv.get('code')} — {_bosa_text(cpv.get('descriptions'))}\n" if cpv.get("code") else "")
+                + f"\nObjet du marché : {title}\n{description if description != title else ''}"
+            )
+            items.append(
+                build_lead(
+                    src,
+                    external_key=key,
+                    url=f"{BOSA_BASE}/publication-workspaces/{wid}/general",
+                    title=f"[publicprocurement.be] {title[:230]}",
+                    body=text,
+                    author=buyer,
+                    published_at=f"{published}T00:00:00Z" if published else "",
+                    tags=["publicprocurement.be", "Appel d'offres", "BE", *regions],
+                    meta={"deadline": deadline, "reference": reference, "languages": sorted(published_in)},
+                )
+            )
+            if len(items) >= limit:
+                return items
+    if not answered and last_err is not None:
+        raise last_err
     return items
 
 
@@ -2397,6 +2546,7 @@ FETCHERS = {
     "simap": fetch_simap,
     "atexo": fetch_atexo,
     "ted": fetch_ted,
+    "bosa": fetch_bosa,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,
     "github_bounties": fetch_github_bounties,

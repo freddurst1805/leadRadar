@@ -152,7 +152,7 @@ TARGET_MARKET_CASED_RE = re.compile(r"\b([Ll]a R[ée]union|Reunion Island|[Rr]é
 # (les appels d'offres publics ont déjà un score de base élevé : pas de bonus en plus)
 TARGET_MARKET_SOURCES = ("codeur", "swissdevjobs")
 # Sources d'appels d'offres publics (score de base élevé, catégorie bounty_tender)
-TENDER_SOURCES = ("boamp", "simap", "mercadopublico", "approch", "pmp-lu", "ted-eu")
+TENDER_SOURCES = ("boamp", "simap", "mercadopublico", "approch", "pmp-lu", "ted-eu", "bosa")
 
 
 def detect_language(text: str, fallback: str = "en") -> str:
