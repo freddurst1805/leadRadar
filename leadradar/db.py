@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -41,6 +43,15 @@ def utcnow_iso() -> str:
 def make_lead_id(source_id: str, external_key: str) -> str:
     raw = f"{source_id}::{external_key.strip().lower()}".encode("utf-8")
     return hashlib.sha1(raw).hexdigest()[:20]
+
+
+_SOURCE_PREFIX_RE = re.compile(r"^\s*\[[^\]]*\]\s*")
+
+
+def title_key(title: str) -> str:
+    """Titre comparable d'une source à l'autre : sans le préfixe « [pmp.lu] », les accents ni la ponctuation."""
+    text = unicodedata.normalize("NFKD", _SOURCE_PREFIX_RE.sub("", title or ""))
+    return re.sub(r"[^a-z0-9]+", "", "".join(c for c in text if not unicodedata.combining(c)).lower())
 
 
 SCHEMA_SQL = """
@@ -214,6 +225,25 @@ class LeadDB:
         d["is_manual"] = bool(d.get("is_manual"))
         return d
 
+    @staticmethod
+    def _collected_elsewhere(conn: sqlite3.Connection, it: dict[str, Any]) -> bool:
+        """Appel d'offres déjà en base par une autre source : un marché luxembourgeois paraît sur pmp.lu et sur TED.
+        Même date limite et même titre, l'un des deux pouvant être tronqué ; le premier arrivé est gardé."""
+        deadline = str((it.get("meta") or {}).get("deadline") or "")
+        key = title_key(it.get("title", ""))
+        if not deadline or len(key) < 20:
+            return False
+        rows = conn.execute(
+            "SELECT title FROM leads WHERE source_id != ? AND "
+            "CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.deadline') END = ?",
+            (it["source_id"], deadline),
+        ).fetchall()
+        for row in rows:
+            short, long_ = sorted((key, title_key(row["title"])), key=len)
+            if len(short) >= 20 and long_.startswith(short):
+                return True
+        return False
+
     def upsert_leads(self, items: list[dict[str, Any]]) -> tuple[int, int]:
         """Insère ou met à jour une liste de leads. Retourne (total_traités, nouveaux)."""
         if not items:
@@ -234,6 +264,8 @@ class LeadDB:
                 sig_json = json.dumps(it.get("heuristic_signals") or [], ensure_ascii=False)
 
                 if existing is None:
+                    if self._collected_elsewhere(conn, it):
+                        continue
                     new_count += 1
                     conn.execute(
                         """

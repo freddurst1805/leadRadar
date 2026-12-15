@@ -995,7 +995,11 @@ def fetch_atexo(src: dict[str, Any]) -> list[dict[str, Any]]:
             objet = _atexo_field(r'panelBlocObjet".*?title="([^"]*)"', chunk)
             if not SIMAP_WEB_TITLE_RE.search(f"{title} {objet}"):
                 continue
-            buyer = _atexo_field(r'panelBlocDenomination".*?title="([^"]*)"', chunk) or "Acheteur public"
+            buyer = _atexo_field(r'panelBlocDenomination".*?title="([^"]*)"', chunk)
+            # Sur pmp.lu, la liste affiche le portail lui-même (« Portail des marchés publics ( - ) ») et non
+            # l'acheteur, qui n'apparaît que sur la fiche de la consultation.
+            if not buyer or buyer.startswith("Portail des marchés publics"):
+                buyer = "Acheteur public (nom sur la fiche)"
             reference = _atexo_field(r'<div class="small pull-left">\s*([^<]+?)\s*</div>', chunk)
             org = _atexo_field(r'orgCons" value="([^"]*)"', chunk)
             pub = published[0] if published and published[0] else ""
