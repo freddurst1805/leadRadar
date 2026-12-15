@@ -24,7 +24,7 @@ from .config import (
     load_config,
     save_config,
 )
-from .db import LeadDB, make_lead_id, utcnow_iso
+from .db import SILENT_AFTER_DAYS, LeadDB, make_lead_id, source_health, utcnow_iso
 from .desktop import (
     ICON_PATH,
     install_desktop_integration,
@@ -350,6 +350,20 @@ def write_briefing_files(db: LeadDB, cfg: dict[str, Any]) -> None:
     )
 
 
+def _sources_health_summary(cfg: dict[str, Any], runs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Sources actives en panne (échecs répétés) ou muettes (plus aucune annonce depuis des jours)."""
+    down: list[dict[str, str]] = []
+    checked = [(s["id"], s.get("name", s["id"]), float(s.get("silent_after_days", SILENT_AFTER_DAYS)))
+               for s in cfg.get("sources", []) if s.get("enabled", True)]
+    if (cfg.get("imap") or {}).get("enabled"):
+        checked.append(("imap-alerts", "Alertes e-mail (IMAP)", SILENT_AFTER_DAYS))
+    for sid, name, days in checked:
+        h = source_health(runs.get(sid), days)
+        if h["state"] in ("broken", "silent"):
+            down.append({"id": sid, "name": name, "state": h["state"]})
+    return {"down": down, "count": len(down)}
+
+
 def _mask_imap(imap_cfg: dict[str, Any]) -> dict[str, Any]:
     out = dict(imap_cfg or {})
     out["password_set"] = bool(out.get("password"))
@@ -464,6 +478,7 @@ def make_handler(state: AppState):
                             "automation": state.automation_status(),
                             "stats": state.db.get_stats(threshold=threshold),
                             "imap_enabled": bool((cfg.get("imap") or {}).get("enabled")),
+                            "sources_health": _sources_health_summary(cfg, state.db.get_source_runs()),
                         }
                     )
 
@@ -500,6 +515,7 @@ def make_handler(state: AppState):
                     for s in cfg.get("sources", []):
                         entry = dict(s)
                         entry["run"] = runs.get(s["id"])
+                        entry["health"] = source_health(entry["run"], float(s.get("silent_after_days", SILENT_AFTER_DAYS)))
                         # Les clés d'API ne repartent jamais vers le navigateur : seulement « renseignée ou non »
                         key_fields = list(s.get("key_fields") or [])
                         if key_fields:
@@ -512,6 +528,7 @@ def make_handler(state: AppState):
                             "sources": out,
                             "imap": _mask_imap(cfg.get("imap") or {}),
                             "imap_run": runs.get("imap-alerts"),
+                            "imap_health": source_health(runs.get("imap-alerts")),
                             "reddit": _mask_reddit(cfg.get("reddit") or {}),
                         }
                     )

@@ -454,6 +454,11 @@ textarea { resize: vertical; line-height: 1.5; }
 .badge-status-talking, .badge-status-proposal { color: var(--violet); background: var(--violet-bg); }
 .badge-status-won { color: var(--emerald); background: var(--emerald-bg); }
 .badge-warn { color: var(--rose); background: var(--rose-bg); border-color: rgba(251, 113, 133, 0.3); }
+.badge-silent { color: var(--amber); background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.35); }
+.nav-badge.nav-badge-alert,
+.nav-item.active .nav-badge.nav-badge-alert { background: var(--rose); color: #fff; border-color: transparent; }
+.data-table tr.src-down td { background: var(--rose-bg); }
+.data-table tr.src-silent td { background: var(--amber-bg); }
 
 .lead-quick-actions { display: flex; gap: 4px; align-items: center; }
 .icon-btn {

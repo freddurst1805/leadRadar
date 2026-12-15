@@ -67,6 +67,8 @@ PLATFORM_LABELS = {
     "opire.dev": ("Opire", "en", "international"),
     "geekhunter.com.br": ("GeekHunter", "pt", "lusophone"),
     "99freelas.com.br": ("99Freelas", "pt", "lusophone"),
+    # alertes e-mail Indeed (alert@indeed.com, jobalert.indeed.com) : le site lui-même bloque toute lecture automatique
+    "indeed.com": ("Indeed", "fr", "francophone"),
     # alertes e-mail gratuites des plateformes de marchés publics (petits marchés absents du BOAMP)
     "e-marchespublics.com": ("e-marchespublics", "fr", "francophone"),
     "marches-securises.fr": ("Marchés Sécurisés", "fr", "francophone"),

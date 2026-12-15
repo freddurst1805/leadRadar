@@ -1918,6 +1918,266 @@ def fetch_collective(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+# --------------------------------------------------------------------------- Pages de recherche d'offres d'emploi
+# Chaque source liste ses recherches dans "searches" : la partie après « ? » de l'URL de recherche du site,
+# telle qu'on la copie depuis le navigateur. Seule la première page de chaque recherche est lue.
+
+
+def _rel_date(txt: str) -> str:
+    """Date relative FR / ES / PT (« il y a 3 jours », « Hace 5 días », « Ayer », « hoje ») → ISO approximative."""
+    t = html.unescape(txt or "").strip().lower()
+    now = datetime.now(timezone.utc)
+    if re.search(r"aujourd|\bhoy\b|\bhoje\b|à l'instant", t):
+        return now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if re.search(r"\bhier\b|\bayer\b|\bontem\b", t):
+        return (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if re.search(r"plus de|más de|mais de", t):
+        return (now - timedelta(days=31)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    m = re.search(r"(\d+)\s*(minut|heure|hora|jour|d[ií]a|semaine|semana|mois|mes)", t)
+    if not m:
+        return ""
+    unit = m.group(2)
+    secs = 60 if unit.startswith("minut") else 3600 if unit in ("heure", "hora") else 7 * 86400 if unit.startswith("sem") else 30 * 86400 if unit in ("mois", "mes") else 86400
+    return (now - timedelta(seconds=int(m.group(1)) * secs)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _searches(src: dict[str, Any], default: list[str]) -> list[str]:
+    return [s.lstrip("?") for s in (src.get("searches") or default) if s]
+
+
+def _skip_contract(src: dict[str, Any], contract: str) -> bool:
+    """Types de contrat écartés par la source (alternance, stage…), comparés sans tenir compte de la casse."""
+    c = (contract or "").lower()
+    return any(x.lower() in c for x in src.get("exclude_contracts") or [])
+
+
+FRANCETRAVAIL_BASE = "https://candidat.francetravail.fr"
+
+
+def fetch_francetravail(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Offres de France Travail (première page de chaque recherche, 20 offres). Les résultats contiennent aussi
+    les offres des sites partenaires (Indeed, Hellowork, DirectEmploi…), dont l'origine est indiquée."""
+    limit = int(src.get("limit", 40))
+    max_age = float(src.get("min_interval_hours", 6))
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for qs in _searches(src, ["motsCles=wordpress&tri=1"]):
+        raw = http_get_page(f"{FRANCETRAVAIL_BASE}/offres/recherche?{qs}", max_age_hours=max_age)
+        cards = re.findall(r'<li data-id-offre="([^"]+)" class="result">(.*?)</li>', raw, re.S)
+        if not cards:
+            if "aucune offre" in raw.lower() or "0 offre" in raw.lower():
+                continue
+            raise _page_changed("France Travail")
+        for oid, ch in cards:
+            if oid in seen:
+                continue
+            seen.add(oid)
+            title = re.search(r'<span class="media-heading-title">(.*?)</span>', ch, re.S)
+            if not title:
+                continue
+            # « ENTREPRISE - <span>69 - Lieu</span> », séparés par des espaces insécables
+            sub = re.search(r'<p translate="no" class="subtext">(.*?)<span>(.*?)</span>', ch, re.S)
+            company = re.sub(r"[\s\xa0-]+$", "", clean_html(sub.group(1), limit=150).replace("\xa0", " ")) if sub else ""
+            place = clean_html(sub.group(2), limit=100) if sub else ""
+            contract = re.search(r'<p class="contrat visible-xs">(.*?)</p>', ch, re.S)
+            contract_txt = WS_RE.sub(" ", clean_html(contract.group(1), limit=80).replace("\xa0", " ")).strip() if contract else ""
+            if _skip_contract(src, contract_txt):
+                continue
+            desc = re.search(r'<p class="description">(.*?)</p>', ch, re.S)
+            origin = re.search(r'alt="Origine de l\'offre : ([^"]+)"', ch)
+            origin_txt = html.unescape(origin.group(1)).strip() if origin else "France Travail"
+            date = re.search(r'<p class="date">(.*?)</p>', ch, re.S)
+            body = (
+                f"Entreprise : {company.strip() or 'Non précisée'}\nLieu : {place.strip() or 'Non précisé'}\n"
+                f"Contrat : {contract_txt or 'Non précisé'}\nPubliée sur : {origin_txt}\n\n"
+                + (clean_html(desc.group(1), limit=1500) if desc else "")
+            )
+            items.append(
+                build_lead(
+                    src,
+                    external_key=oid,
+                    url=f"{FRANCETRAVAIL_BASE}/offres/recherche/detail/{oid}",
+                    title=clean_html(title.group(1), limit=200),
+                    body=body,
+                    author=company.strip(),
+                    published_at=_rel_date(clean_html(date.group(1), limit=60)) if date else "",
+                    tags=["France Travail", origin_txt, contract_txt.split(" - ")[0], place.strip()],
+                )
+            )
+            if len(items) >= limit:
+                return items
+    return items
+
+
+HELLOWORK_BASE = "https://www.hellowork.com"
+
+
+def fetch_hellowork(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Offres Hellowork : première page (une trentaine d'offres) de chaque recherche."""
+    limit = int(src.get("limit", 40))
+    max_age = float(src.get("min_interval_hours", 6))
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for qs in _searches(src, ["k=wordpress&d=w"]):
+        raw = http_get_page(f"{HELLOWORK_BASE}/fr-fr/emploi/recherche.html?{qs}", max_age_hours=max_age)
+        cards = re.findall(r'<li data-id-storage-target="item"[^>]*data-id-storage-item-id="(\d+)"(.*?)</li>', raw, re.S)
+        if not cards:
+            if 'data-cy="serpCard"' not in raw and "aucune offre" in raw.lower():
+                continue
+            raise _page_changed("Hellowork")
+        for oid, ch in cards:
+            if oid in seen:
+                continue
+            seen.add(oid)
+            link = re.search(r'href="(/fr-fr/emplois/\d+\.html)"[^>]*data-cy="offerTitle"\s+aria-label="([^"]*)"', ch, re.S)
+            title = re.search(r'<input type="hidden" name="title" value="([^"]*)"', ch)
+            if not link or not title:
+                continue
+            company = re.search(r'<input type="hidden" name="company" value="([^"]*)"', ch)
+            company_txt = html.unescape(company.group(1)).strip() if company else ""
+
+            def tag(cy: str, ch: str = ch) -> str:
+                m = re.search(rf'data-cy="{cy}"\s*>(.*?)</div>', ch, re.S)
+                return clean_html(m.group(1), limit=80) if m else ""
+
+            contract = tag("contractCard")
+            if _skip_contract(src, contract):
+                continue
+            date = re.search(r'<div class="typo-s text-grey-500[^"]*">(.*?)</div>', ch, re.S)
+            # Le libellé du lien résume l'offre : lieu, contrat, salaire, temps de travail, télétravail
+            summary = html.unescape(link.group(2)).replace("Voir offre de ", "", 1)
+            items.append(
+                build_lead(
+                    src,
+                    external_key=oid,
+                    url=HELLOWORK_BASE + link.group(1),
+                    title=html.unescape(title.group(1)),
+                    body=f"{summary}\n\nEntreprise : {company_txt or 'Non précisée'}\nContrat : {contract or 'Non précisé'}",
+                    author=company_txt,
+                    published_at=_rel_date(clean_html(date.group(1), limit=40)) if date else "",
+                    tags=["Hellowork", contract, tag("localisationCard"), tag("contractTag")],
+                )
+            )
+            if len(items) >= limit:
+                return items
+    return items
+
+
+COMPUTRABAJO_BASE = "https://cl.computrabajo.com"
+
+
+def fetch_computrabajo(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Offres Computrabajo (Chili par défaut, `base_url` pour un autre pays) : première page de chaque recherche,
+    gardées si le titre est un métier du web (`title_regex`, sinon DEV_TITLE_RE) : le moteur du site renvoie
+    aussi des métiers sans rapport (agent de sécurité, électronicien…)."""
+    base = (src.get("base_url") or COMPUTRABAJO_BASE).rstrip("/")
+    limit = int(src.get("limit", 40))
+    max_age = float(src.get("min_interval_hours", 6))
+    title_rx = re.compile(src["title_regex"], re.I) if src.get("title_regex") else DEV_TITLE_RE
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for path in src.get("searches") or ["trabajo-de-desarrollador-web?pubdate=7"]:
+        raw = http_get_page(f"{base}/{path.lstrip('/')}", max_age_hours=max_age)
+        cards = re.findall(r"<article class=\"box_offer[^\"]*\" data-id='([0-9A-F]+)'(.*?)</article>", raw, re.S)
+        if not cards:
+            if "box_offer" not in raw and re.search(r"no (hay|hemos encontrado|se encontraron)", raw, re.I):
+                continue
+            raise _page_changed("Computrabajo")
+        for oid, ch in cards:
+            if oid in seen:
+                continue
+            seen.add(oid)
+            link = re.search(r'<a class="js-o-link[^"]*" href="([^"#]+)[^"]*">(.*?)</a>', ch, re.S)
+            if not link:
+                continue
+            title = clean_html(link.group(2), limit=200)
+            if title_rx and not title_rx.search(title):
+                continue
+            company = re.search(r"offer-grid-article-company-url>(.*?)</a>", ch, re.S)
+            company_txt = clean_html(company.group(1), limit=100) if company else ""
+            place = re.search(r'<p class="fs16 fc_base mt5">\s*<span class="mr10">(.*?)</span>', ch, re.S)
+            place_txt = clean_html(place.group(1), limit=100) if place else ""
+            salary = re.search(r'<span class="icon i_salary"></span>(.*?)</span>', ch, re.S)
+            salary_txt = clean_html(salary.group(1), limit=80) if salary else ""
+            date = re.search(r'<p class="fs13 fc_aux mt15">(.*?)</p>', ch, re.S)
+            items.append(
+                build_lead(
+                    src,
+                    external_key=oid,
+                    url=base + link.group(1),
+                    title=title,
+                    body=(
+                        f"Empresa : {company_txt or 'No indicada'}\nLugar : {place_txt or 'No indicado'}\n"
+                        + (f"Sueldo : {salary_txt}\n" if salary_txt else "")
+                    ),
+                    author=company_txt,
+                    published_at=_rel_date(clean_html(date.group(1), limit=40)) if date else "",
+                    tags=["Computrabajo", place_txt.split(",")[-1].strip(), salary_txt],
+                )
+            )
+            if len(items) >= limit:
+                return items
+    return items
+
+
+PROGRAMATHOR_BASE = "https://programathor.com.br"
+
+
+def fetch_programathor(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Dernières offres de ProgramaThor (Brésil). Le site ignore la recherche par mot-clé : on lit les premières
+    pages de la liste et on garde les offres dont le titre, les technologies ou le contrat correspondent à `match_regex`."""
+    limit = int(src.get("limit", 30))
+    pages = max(1, int(src.get("pages", 2)))
+    max_age = float(src.get("min_interval_hours", 6))
+    match_rx = re.compile(src["match_regex"], re.I) if src.get("match_regex") else None
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for page in range(1, pages + 1):
+        raw = http_get_page(f"{PROGRAMATHOR_BASE}/jobs" + (f"?page={page}" if page > 1 else ""), max_age_hours=max_age)
+        cards = re.findall(r'<a href="/jobs/(\d+)-([^"]*)">(.*?)</a>', raw, re.S)
+        if not cards:
+            if page == 1:
+                raise _page_changed("ProgramaThor")
+            break
+        for jid, slug, ch in cards:
+            title = re.search(r'<h3 class="text-24[^"]*">(.*?)</h3>', ch, re.S)
+            if jid in seen or not title:
+                continue
+            seen.add(jid)
+            title_txt = clean_html(title.group(1), limit=200)
+            facts = [clean_html(x, limit=80) for x in re.findall(r"<span><i class='[^']*'></i>(.*?)</span>", ch, re.S)]
+            techs = [clean_html(x, limit=40) for x in re.findall(r"<span class='tag-list[^']*'>(.*?)</span>", ch, re.S)]
+            external = "VAGA EXTERNA" in ch
+            if match_rx and not match_rx.search(" ".join([title_txt, *facts, *techs])):
+                continue
+            labels = ["Entreprise", "Lieu", "Taille", "Salaire", "Niveau", "Contrat"]
+            # L'ordre des informations est fixe, mais le salaire manque souvent : on repère chacune par son icône
+            icons = re.findall(r"<span><i class='([^']*)'></i>", ch)
+            by_icon = {"briefcase": "Entreprise", "map-marker": "Lieu", "building": "Taille", "money": "Salaire", "chart-bar": "Niveau", "file-alt": "Contrat"}
+            lines = []
+            for icon, val in zip(icons, facts):
+                label = next((v for k, v in by_icon.items() if k in icon), "")
+                if label in labels:
+                    lines.append(f"{label} : {val}")
+            body = "\n".join(lines) + (f"\nTechnologies : {', '.join(techs)}" if techs else "") + (
+                "\nCandidature sur une plateforme externe." if external else ""
+            )
+            items.append(
+                build_lead(
+                    src,
+                    external_key=jid,
+                    url=f"{PROGRAMATHOR_BASE}/jobs/{jid}-{slug}",
+                    title=title_txt,
+                    body=body,
+                    author=facts[0] if facts else "",
+                    tags=["ProgramaThor", *techs[:4]],
+                )
+            )
+            if len(items) >= limit:
+                return items
+    return items
+
+
 FETCHERS = {
     "discourse": fetch_discourse,
     "hn_whoishiring": fetch_hn_whoishiring,
@@ -1935,6 +2195,10 @@ FETCHERS = {
     "freelancerepublik": fetch_freelancerepublik,
     "99freelas": fetch_99freelas,
     "collective": fetch_collective,
+    "francetravail": fetch_francetravail,
+    "hellowork": fetch_hellowork,
+    "computrabajo": fetch_computrabajo,
+    "programathor": fetch_programathor,
     "simap": fetch_simap,
     "swissdevjobs": fetch_swissdevjobs,
     "mercadopublico": fetch_mercadopublico,

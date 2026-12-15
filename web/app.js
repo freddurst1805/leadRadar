@@ -175,6 +175,15 @@
       $("#nav-badge-hot").textContent = st.new_high ?? 0;
       $("#nav-badge-crm").textContent = st.pipeline_active ?? 0;
 
+      // Sources en panne ou muettes : badge rouge sur « Sources & IMAP », la liste au survol
+      const health = data.sources_health || { count: 0, down: [] };
+      const srcBadge = $("#nav-badge-sources");
+      srcBadge.hidden = !health.count;
+      srcBadge.textContent = health.count || 0;
+      srcBadge.title = (health.down || [])
+        .map((d) => `${d.state === "silent" ? "Muette" : "En panne"} : ${d.name}`)
+        .join("\n");
+
       const langs = st.by_lang || {};
       $("#kpi-langs").textContent = ["fr", "en", "es", "pt"]
         .map((l) => `${l.toUpperCase()}: ${langs[l] || 0}`)
@@ -259,6 +268,11 @@
       const isBusy = Boolean(data.collecting || ai.running || auto.nightly_running);
       $("#btn-collect-top").disabled = Boolean(data.collecting);
       $("#btn-analyze-top").disabled = Boolean(ai.running);
+
+      // La collecte est souvent suivie de l'analyse IA (plusieurs minutes) : l'état des sources se met
+      // à jour dès la fin de la collecte, sans attendre l'IA
+      if (state.wasCollecting && !data.collecting && isBusy && state.view === "sources") loadSourcesView();
+      state.wasCollecting = Boolean(data.collecting);
 
       // Si une collecte ou analyse vient de se terminer, on rafraîchit la vue active
       if (state.wasBusy && !isBusy) {
@@ -630,17 +644,34 @@
       const data = await api("/api/sources");
       state.sources = data.sources || [];
       const tbody = $("#sources-table-body");
-      tbody.innerHTML = state.sources.map((s) => {
+      // Les sources actives en panne d'abord, puis les muettes, puis les premiers échecs
+      const rank = { broken: 0, silent: 1, error: 2 };
+      const rows = [...state.sources].sort((a, b) => {
+        const ra = a.enabled ? rank[(a.health || {}).state] ?? 3 : 4;
+        const rb = b.enabled ? rank[(b.health || {}).state] ?? 3 : 4;
+        return ra - rb;
+      });
+      tbody.innerHTML = rows.map((s) => {
         const run = s.run;
+        const h = s.health || {};
+        const since = h.since ? `dernier succès ${relTime(h.since)}` : "aucun succès enregistré";
         let stHtml = `<span class="badge">Jamais lancé</span>`;
         if (run) {
-          stHtml = run.status === "ok"
-            ? `<span class="badge s-high">OK · ${run.fetched_count} lus (+${run.new_count})</span><div class="muted small">${esc(relTime(run.last_run_at))}</div>`
-            : `<span class="badge badge-warn">Erreur</span><div class="muted small" title="${esc(run.error)}">${esc((run.error || "").slice(0, 60))}</div>`;
+          if (run.status !== "ok") {
+            stHtml = `<span class="badge badge-warn">${h.state === "broken" ? "En panne" : "Erreur"} · ${esc(h.detail || "")}</span>`
+              + `<div class="muted small" title="${esc(run.error)}">${esc((run.error || "").slice(0, 70))}</div>`
+              + `<div class="muted small">${esc(since)}</div>`;
+          } else if (h.state === "silent") {
+            stHtml = `<span class="badge badge-silent">Muette · ${esc(h.detail || "")}</span>`
+              + `<div class="muted small">${esc(h.since ? `dernière annonce lue ${relTime(h.since)}` : "aucune annonce lue depuis l'ajout")}</div>`;
+          } else {
+            stHtml = `<span class="badge s-high">OK · ${run.fetched_count} lus (+${run.new_count})</span><div class="muted small">${esc(relTime(run.last_run_at))}</div>`;
+          }
         }
         const canDelete = s.id.startsWith("custom-");
+        const rowCls = !s.enabled ? "" : h.state === "broken" ? "src-down" : h.state === "silent" ? "src-silent" : "";
         return `
-          <tr>
+          <tr class="${rowCls}">
             <td><input type="checkbox" class="src-toggle" data-sid="${esc(s.id)}" ${s.enabled ? "checked" : ""} style="width:auto" /></td>
             <td><strong>${esc(s.name)}</strong><div class="muted small">${esc(s.id)}</div></td>
             <td><code>${esc(s.type)}</code></td>
@@ -671,8 +702,12 @@
       if (data.imap_run) {
         imapBadge.textContent = data.imap_run.status === "ok"
           ? `OK · ${data.imap_run.fetched_count} lus (+${data.imap_run.new_count})`
-          : `Erreur IMAP`;
+          : `${(data.imap_health || {}).state === "broken" ? "IMAP en panne" : "Erreur IMAP"}`;
         imapBadge.className = `badge ${data.imap_run.status === "ok" ? "s-high" : "badge-warn"}`;
+        if ((data.imap_health || {}).state === "silent") {
+          imapBadge.textContent = "IMAP muet · aucune alerte lue depuis des jours";
+          imapBadge.className = "badge badge-silent";
+        }
       } else {
         imapBadge.textContent = imap.enabled ? "Activé" : "Non connecté";
         imapBadge.className = "badge";

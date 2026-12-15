@@ -127,6 +127,51 @@ CREATE INDEX IF NOT EXISTS idx_drafts_lead ON reply_drafts(lead_id, created_at D
 """
 
 
+SOURCE_HEALTH_COLUMNS = {
+    "first_run_at": "TEXT NOT NULL DEFAULT ''",
+    "last_ok_at": "TEXT NOT NULL DEFAULT ''",
+    "last_nonempty_at": "TEXT NOT NULL DEFAULT ''",
+    "consecutive_errors": "INTEGER NOT NULL DEFAULT 0",
+    "consecutive_empty": "INTEGER NOT NULL DEFAULT 0",
+}
+
+# Une source qui échoue une seule fois est souvent un simple délai dépassé : on parle de panne au 2e échec d'affilée.
+BROKEN_AFTER_ERRORS = 2
+# Une source qui répond sans rien lire est « muette » après ce nombre de passages vides d'affilée...
+SILENT_AFTER_EMPTY_RUNS = 3
+# ... et si elle n'a rien lu depuis ce nombre de jours (réglable par source avec silent_after_days).
+SILENT_AFTER_DAYS = 3
+
+
+def _age_days(iso: str) -> float | None:
+    if not iso:
+        return None
+    try:
+        dt = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return (datetime.now(timezone.utc) - dt).total_seconds() / 86400
+
+
+def source_health(run: dict[str, Any] | None, silent_after_days: float = SILENT_AFTER_DAYS) -> dict[str, Any]:
+    """État d'une source à partir de ses passages : ok, error (1er échec), broken (échecs répétés),
+    silent (répond mais ne lit plus rien depuis des jours), never (jamais lancée).
+    `since` est le dernier passage utile (dernier succès, ou dernière annonce lue)."""
+    if not run:
+        return {"state": "never", "since": "", "detail": ""}
+    errors = int(run.get("consecutive_errors") or 0)
+    if run.get("status") != "ok":
+        state = "broken" if errors >= BROKEN_AFTER_ERRORS else "error"
+        detail = f"{errors} échecs d'affilée" if errors > 1 else "1er échec"
+        return {"state": state, "since": run.get("last_ok_at") or "", "detail": detail}
+    empty = int(run.get("consecutive_empty") or 0)
+    ref = run.get("last_nonempty_at") or run.get("first_run_at") or ""
+    age = _age_days(ref)
+    if empty >= SILENT_AFTER_EMPTY_RUNS and age is not None and age >= silent_after_days:
+        return {"state": "silent", "since": run.get("last_nonempty_at") or "", "detail": f"{empty} passages sans annonce"}
+    return {"state": "ok", "since": "", "detail": ""}
+
+
 class LeadDB:
     """Accès thread-safe à la base SQLite de LeadRadar."""
 
@@ -145,6 +190,11 @@ class LeadDB:
     def _init_schema(self) -> None:
         with self._lock, self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Suivi de santé des sources, ajouté après coup aux bases existantes
+            have = {r["name"] for r in conn.execute("PRAGMA table_info(source_runs)").fetchall()}
+            for col, decl in SOURCE_HEALTH_COLUMNS.items():
+                if col not in have:
+                    conn.execute(f"ALTER TABLE source_runs ADD COLUMN {col} {decl}")
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
@@ -556,11 +606,23 @@ class LeadDB:
         error: str = "",
     ) -> None:
         now = utcnow_iso()
+        ok = status == "ok"
         with self._lock, self._connect() as conn:
+            prev = conn.execute("SELECT * FROM source_runs WHERE source_id = ?", (source_id,)).fetchone()
+            prev = dict(prev) if prev else {}
+            first_run_at = prev.get("first_run_at") or now
+            last_ok_at = now if ok else (prev.get("last_ok_at") or "")
+            last_nonempty_at = now if ok and fetched_count > 0 else (prev.get("last_nonempty_at") or "")
+            consecutive_errors = 0 if ok else int(prev.get("consecutive_errors") or 0) + 1
+            if not ok:
+                consecutive_empty = int(prev.get("consecutive_empty") or 0)
+            else:
+                consecutive_empty = 0 if fetched_count > 0 else int(prev.get("consecutive_empty") or 0) + 1
             conn.execute(
                 """
-                INSERT INTO source_runs (source_id, source_name, source_type, last_run_at, status, fetched_count, new_count, error)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO source_runs (source_id, source_name, source_type, last_run_at, status, fetched_count, new_count, error,
+                                         first_run_at, last_ok_at, last_nonempty_at, consecutive_errors, consecutive_empty)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(source_id) DO UPDATE SET
                     source_name = excluded.source_name,
                     source_type = excluded.source_type,
@@ -568,9 +630,17 @@ class LeadDB:
                     status = excluded.status,
                     fetched_count = excluded.fetched_count,
                     new_count = excluded.new_count,
-                    error = excluded.error
+                    error = excluded.error,
+                    first_run_at = excluded.first_run_at,
+                    last_ok_at = excluded.last_ok_at,
+                    last_nonempty_at = excluded.last_nonempty_at,
+                    consecutive_errors = excluded.consecutive_errors,
+                    consecutive_empty = excluded.consecutive_empty
                 """,
-                (source_id, source_name, source_type, now, status, fetched_count, new_count, error[:400]),
+                (
+                    source_id, source_name, source_type, now, status, fetched_count, new_count, error[:400],
+                    first_run_at, last_ok_at, last_nonempty_at, consecutive_errors, consecutive_empty,
+                ),
             )
 
     def get_source_runs(self) -> dict[str, dict[str, Any]]:
