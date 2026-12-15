@@ -18,6 +18,19 @@ log = logging.getLogger("leadradar.imap")
 
 URL_RE = re.compile(r"https?://[^\s<>\"')\]}]+", re.I)
 
+# E-mails de compte et de marketing des plateformes (bienvenue, candidature envoyée, relances,
+# conseils, résumés) : ce ne sont pas des missions. Complété par imap.exclude_subject_regex.
+NOISE_SUBJECT_RE = re.compile(
+    r"(bienvenue|welcome|bem-vind|bienvenid|"
+    r"candidature (a été )?envoyée|application (was )?(sent|received|submitted)|candidatura (foi )?enviada|"
+    r"forgot something|complete your (application|profile)|complétez votre profil|complete seu perfil|"
+    r"profil a été amélioré|vous recherchez un nouveau poste|"
+    r"\bguide\b|\btips?\b|\bdicas\b|políticas|resumo da sua semana|vai deix[áa]-lo|era seu|"
+    r"put your app|pr[oó]ximo passo|next step|password|mot de passe|senha|verify|vérifie[rz]|confirm(ez|e)? (your|votre|seu)|"
+    r"invoice|receipt|facture|recibo|newsletter|webinar|unsubscribe)",
+    re.I,
+)
+
 PLATFORM_LABELS = {
     "malt.fr": ("Malt France", "fr", "francophone"),
     "malt.es": ("Malt España", "es", "hispanophone"),
@@ -53,6 +66,7 @@ PLATFORM_LABELS = {
     "algora.io": ("Algora", "en", "international"),
     "opire.dev": ("Opire", "en", "international"),
     "geekhunter.com.br": ("GeekHunter", "pt", "lusophone"),
+    "99freelas.com.br": ("99Freelas", "pt", "lusophone"),
     # alertes e-mail gratuites des plateformes de marchés publics (petits marchés absents du BOAMP)
     "e-marchespublics.com": ("e-marchespublics", "fr", "francophone"),
     "marches-securises.fr": ("Marchés Sécurisés", "fr", "francophone"),
@@ -174,6 +188,11 @@ def fetch_imap_alerts(imap_cfg: dict[str, Any], db: LeadDB) -> dict[str, Any]:
     max_emails = int(imap_cfg.get("max_emails") or 40)
     days_back = int(imap_cfg.get("days_back") or 14)
     allowed = list(imap_cfg.get("allowed_senders") or [])
+    extra_raw = str(imap_cfg.get("exclude_subject_regex") or "").strip()
+    try:
+        extra_noise = re.compile(extra_raw, re.I) if extra_raw else None
+    except re.error:
+        extra_noise = None
 
     if not host or not user or not pwd:
         err = "Identifiants IMAP incomplets"
@@ -209,6 +228,9 @@ def fetch_imap_alerts(imap_cfg: dict[str, Any], db: LeadDB) -> dict[str, Any]:
                 continue
 
             subject = _decode_header(msg.get("Subject")) or "(Alerte sans objet)"
+            flat_subject = re.sub(r"\s+", " ", subject)
+            if NOISE_SUBJECT_RE.search(flat_subject) or (extra_noise and extra_noise.search(flat_subject)):
+                continue
             message_id = (msg.get("Message-ID") or f"{sender_email}-{subject}-{mid.decode()}").strip()
             body, best_url = _extract_body(msg)
             published_at = parse_dt_iso(msg.get("Date"))

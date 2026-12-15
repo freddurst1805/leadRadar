@@ -1764,6 +1764,72 @@ def fetch_freelancerepublik(src: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
+NOVENTA_NOVE_BASE = "https://www.99freelas.com.br"
+_99_CARD_RE = re.compile(r'<li class="[^"]*result-item[^"]*"\s+data-id="(\d+)"(.*?)</li>', re.S)
+
+
+def fetch_99freelas(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """Projets de 99Freelas (Brésil), lus dans la liste publique d'une catégorie, page par page
+    (10 projets par page). Un projet « exclusivo » n'est ouvert qu'aux comptes payants pendant
+    ses premières heures : c'est indiqué dans le texte."""
+    limit = int(src.get("limit", 30))
+    pages = max(1, int(src.get("pages", 3)))
+    category = str(src.get("category") or "web-mobile-e-software")
+    max_age = float(src.get("min_interval_hours", 3))
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for page in range(1, pages + 1):
+        url = f"{NOVENTA_NOVE_BASE}/projects?categoria={urllib.parse.quote(category)}"
+        if page > 1:
+            url += f"&page={page}"
+        raw = http_get_page(url, max_age_hours=max_age)
+        cards = _99_CARD_RE.findall(raw)
+        if not cards:
+            if page == 1:
+                raise _page_changed("99Freelas")
+            break
+        for pid, ch in cards:
+            if pid in seen:
+                continue
+            seen.add(pid)
+            link = re.search(r'<h1 class="title">.*?<a href="([^"]+)"[^>]*>(.*?)</a>', ch, re.S)
+            if not link:
+                continue
+            path = link.group(1).split("?", 1)[0]
+            title_txt = clean_html(link.group(2), limit=200)
+            info = re.search(r'<p class="item-text information">(.*?)Publicado', ch, re.S)
+            info_parts = [p.strip() for p in clean_html(info.group(1), limit=200).split("|") if p.strip()] if info else []
+            published = ""
+            ts = re.search(r'class="datetime" cp-datetime="(\d+)"', ch)
+            if ts:
+                published = datetime.fromtimestamp(int(ts.group(1)) / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            proposals = re.search(r"Propostas:\s*<b>(\d+)</b>", ch)
+            desc = re.search(r'data-content="([^"]*)"', ch, re.S)
+            desc_txt = clean_html(desc.group(1), limit=2000) if desc else ""
+            exclusive = "flat_project_exclusive" in ch
+            body = (
+                f"Catégorie : {info_parts[0] if info_parts else 'Non précisée'}\n"
+                f"Niveau demandé : {info_parts[1] if len(info_parts) > 1 else 'Non précisé'}\n"
+                f"Propositions déjà reçues : {proposals.group(1) if proposals else '?'}\n"
+                + ("Projet exclusif : réservé aux comptes payants pendant ses premières heures.\n" if exclusive else "")
+                + f"\n{desc_txt}"
+            )
+            items.append(
+                build_lead(
+                    src,
+                    external_key=pid,
+                    url=NOVENTA_NOVE_BASE + path,
+                    title=title_txt,
+                    body=body,
+                    published_at=published,
+                    tags=["99Freelas"] + info_parts[:1],
+                )
+            )
+            if len(items) >= limit:
+                return items
+    return items
+
+
 COLLECTIVE_BASE = "https://www.collective.work"
 _COLLECTIVE_WORK_LABELS = {"REMOTE": "Télétravail", "HYBRID": "Hybride", "ON_SITE": "Sur site"}
 
@@ -1860,6 +1926,7 @@ FETCHERS = {
     "404works": fetch_404works,
     "pepites_annonces": fetch_pepites_annonces,
     "freelancerepublik": fetch_freelancerepublik,
+    "99freelas": fetch_99freelas,
     "collective": fetch_collective,
     "simap": fetch_simap,
     "swissdevjobs": fetch_swissdevjobs,
