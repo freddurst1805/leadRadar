@@ -57,11 +57,20 @@ TRADE_BY_ID = {t["id"]: t for t in TRADES}
 
 # Langue du message selon le pays de la ville.
 LANG_BY_COUNTRY = {
-    "fr": "fr", "be": "fr", "ch": "fr", "lu": "fr", "mc": "fr", "ca": "fr",
+    "fr": "fr", "be": "fr", "ch": "fr", "lu": "fr", "mc": "fr", "ca": "en",
     "br": "pt", "pt": "pt", "ao": "pt", "mz": "pt",
     "es": "es", "cl": "es", "ar": "es", "mx": "es", "co": "es", "pe": "es", "uy": "es", "py": "es",
     "bo": "es", "ec": "es", "ve": "es", "cr": "es", "pa": "es", "do": "es", "gt": "es",
 }
+# Régions dont la langue n'est pas celle du reste du pays (codes ISO pays-région, tels que les donne OpenStreetMap).
+# Seul le Québec est francophone au Canada. La Flandre parle néerlandais : un message en français y passe mal,
+# l'anglais est mieux reçu.
+LANG_BY_REGION = {"ca-qc": "fr", "be-vlg": "en"}
+
+
+def message_lang(country: str, region: str) -> str:
+    """Langue du message de prospection pour une ville, d'après son pays et sa région."""
+    return LANG_BY_REGION.get(f"{country}-{region}".lower(), LANG_BY_COUNTRY.get(country, "en"))
 
 
 class FinderError(Exception):
@@ -103,13 +112,14 @@ def geocode(place: str) -> dict[str, Any]:
         raise FinderError(f"Impossible de délimiter « {q} » sur la carte.")
     # Code de région ISO (« BR-RJ ») : sert à ne pas confondre deux communes homonymes dans un registre national.
     region = str((best.get("address") or {}).get("ISO3166-2-lvl4") or "")
+    region = region.split("-", 1)[1] if "-" in region else ""
     return {
         "query": q,
         "name": (best.get("name") or q),
         "display_name": best.get("display_name") or q,
         "country": country,
-        "region": region.split("-", 1)[1] if "-" in region else "",
-        "lang": LANG_BY_COUNTRY.get(country, "en"),
+        "region": region,
+        "lang": message_lang(country, region),
         "zone": zone,
     }
 

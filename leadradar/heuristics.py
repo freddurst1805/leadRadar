@@ -108,12 +108,16 @@ NEGATIVE_PATTERNS: list[tuple[re.Pattern, int, str]] = [
 ]
 
 
-# --- Marchés prioritaires (meilleure rémunération) : France, Suisse, Chili ---
+# --- Marchés prioritaires (meilleure rémunération) : France, Suisse, Chili, Belgique, Québec ---
 TARGET_MARKET_RE = re.compile(
     r"\b(france|français|française|french|paris|lyon|marseille|toulouse|bordeaux|nantes|lille|rennes|strasbourg|"
     r"montpellier|suisse|switzerland|swiss|schweiz|romandie|genève|geneve|geneva|lausanne|zurich|zürich|bern|berne|"
     r"neuchâtel|neuchatel|fribourg|valais|vaud|chile|chili|chilean[oa]?|santiago|valparaíso|valparaiso|"
-    r"viña del mar|concepción)\b|\bCHF\b",
+    r"viña del mar|concepción|"
+    r"belgique|belgium|belges?|belgian|belgië|belgien|bruxelles|brussels|brussel|wallonie|wallonia|liège|liege|"
+    r"namur|charleroi|mons|louvain-la-neuve|wavre|tournai|nivelles|"
+    r"québec|quebec|québécois(es?)?|quebecois|montréal|montreal|laval|gatineau|longueuil|sherbrooke|"
+    r"trois-rivières|lévis)\b|\bCHF\b",
     re.I,
 )
 # Sources dont toutes les annonces viennent d'un marché prioritaire
@@ -211,10 +215,10 @@ def score_lead_heuristic(
         signals.append("Combo Sauvetage WordPress")
         cat_votes["web_project"] = cat_votes.get("web_project", 0) + 3
 
-    # Bonus marché prioritaire (France, Suisse, Chili)
+    # Bonus marché prioritaire (France, Suisse, Chili, Belgique, Québec)
     if TARGET_MARKET_RE.search(text) or any(k in source_id for k in TARGET_MARKET_SOURCES):
         score += 2
-        signals.append("Marché prioritaire FR/CH/CL")
+        signals.append("Marché prioritaire FR/CH/CL/BE/QC")
 
     for pat, penalty, label in NEGATIVE_PATTERNS:
         if pat.search(text):
