@@ -26,9 +26,14 @@ DEFAULT_PROFILE = (
     "Amérique du Nord, LATAM et Brésil.\n"
     "Clients cibles : PME/TPE, e-commerçants, professions libérales, agences web (marque blanche), "
     "startups et fondateurs SaaS, acheteurs publics.\n"
+    "WordPress est ma spécialité, pas ma limite : je couvre tout le web, quel que soit le CMS ou la stack "
+    "(SEO technique, sécurité, performance, hébergement, maintenance, audits).\n"
     "Mes offres phares :\n"
     "1. Sites et boutiques WordPress / WooCommerce : création, refonte, migration, maintenance, "
     "sauvetage de sites piratés ou en panne.\n"
+    "1 bis. SEO technique, performance et sécurité de tout site web : audit, Core Web Vitals / PageSpeed, "
+    "indexation, données structurées, migrations sans perte de référencement, durcissement, nettoyage de "
+    "malware, hébergement et maintenance.\n"
     "2. Applications web sur mesure (back-offices, ERP, APIs) et intégrations (paiements, CRM, comptabilité, "
     "n8n/Make, IA).\n"
     "3. Sauvetage & mise en production d'apps générées par IA / No-Code (Lovable, Cursor, Bolt, Replit, Bubble) : "
@@ -46,6 +51,16 @@ DEFAULT_OFFERS = [
             "Création, refonte ou reprise de sites et boutiques WordPress/WooCommerce (thèmes et plugins sur mesure, "
             "multilingue, performance, sécurité), maintenance et sauvetage de sites piratés, "
             "et applications web sur mesure (Laravel, React, APIs)."
+        ),
+    },
+    {
+        "id": "seo_perf_security",
+        "name": "SEO technique, performance & sécurité de sites web (tous CMS)",
+        "category": "audit_legacy",
+        "pitch": (
+            "Audit et correction SEO technique (indexation, Core Web Vitals, données structurées, migrations sans "
+            "perte de positions), optimisation des performances, durcissement sécurité, nettoyage de sites piratés, "
+            "hébergement et maintenance, sur WordPress comme sur tout autre CMS ou application web."
         ),
     },
     {
@@ -580,11 +595,12 @@ DEFAULT_SOURCES = [
         "type": "workana",
         # Chaque projet affiche un budget : plafond pour laisser l'IA trier
         "max_score": 7,
-        "name": "Workana · Projets WordPress, web & apps mobiles (ES, Amérique latine)",
-        "rev": 1,
+        "name": "Workana · Projets WordPress, web, SEO & apps mobiles (ES, Amérique latine)",
+        "rev": 2,
         "searches": [
             {"language": "es", "skills": "wordpress"},
             {"language": "es", "skills": "woocommerce"},
+            {"language": "es", "skills": "seo"},
             {"language": "es", "category": "it-programming", "subcategory": "web-development"},
             {"language": "es", "category": "it-programming", "subcategory": "mobile-development"},
         ],
@@ -599,10 +615,11 @@ DEFAULT_SOURCES = [
         "id": "workana-web-pt",
         "type": "workana",
         "max_score": 7,
-        "name": "Workana · Projetos WordPress, web & apps mobiles (PT, Brésil)",
-        "rev": 1,
+        "name": "Workana · Projetos WordPress, web, SEO & apps mobiles (PT, Brésil)",
+        "rev": 2,
         "searches": [
             {"language": "pt", "skills": "wordpress"},
+            {"language": "pt", "skills": "seo"},
             {"language": "pt", "category": "it-programming", "subcategory": "web-development"},
             {"language": "pt", "category": "it-programming", "subcategory": "mobile-development"},
         ],

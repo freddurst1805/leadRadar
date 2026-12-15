@@ -84,14 +84,16 @@ CODEUR_CATS_LINE_RE = re.compile(r"Cat[ée]gories\s*:\s*([^<\n]+)", re.I)
 TENDER_WEB_RE = re.compile(
     r"(sites? (?:web|internet|vitrine|e-?commerce)|\bweb\b|internet|wordpress|woocommerce|drupal|joomla|"
     r"prestashop|e-?commerce|boutique en ligne|intranet|extranet|portail|applicati|logiciel|num[ée]rique|"
-    r"digital|accessibilit[ée]|cms\b)",
+    r"digital|accessibilit[ée]|cms\b|r[ée]f[ée]rencement naturel|\bseo\b)",
     re.I,
 )
 # Missions Free-Work / offres suisses : on ne garde que les métiers du développement web
 WEB_DEV_ROLE_RE = re.compile(
     r"(d[ée]velopp|developer|entwickler|webmaster|int[ée]grateur|wordpress|woocommerce|drupal|typo3|joomla|"
     r"prestashop|magento|shopify|php|symfony|laravel|javascript|typescript|react|vue|angular|node|"
-    r"full[ -]?stack|front[ -]?end|back[ -]?end|\bweb\b|web-?applikation|tech lead|lead dev)",
+    r"full[ -]?stack|front[ -]?end|back[ -]?end|\bweb\b|web-?applikation|tech lead|lead dev|"
+    r"\bseo\b|r[ée]f[ée]renceu|r[ée]f[ée]rencement (?:naturel|web|seo)|suchmaschinen|performance web|web performance|"
+    r"s[ée]curit[ée] (?:web|des sites|applicative)|web security|application security)",
     re.I,
 )
 # Compétences Free-Work qui signalent une mission de développement web
@@ -103,7 +105,10 @@ WEB_STACK_SKILL_RE = re.compile(
 # Titre d'offre réellement orienté développement (pour les gros tableaux d'offres génériques)
 DEV_TITLE_RE = re.compile(
     r"(developer|d[ée]veloppeu|entwickler|desarrollador|desenvolvedor|programmer|webmaster|"
-    r"(software|front[ -]?end|back[ -]?end|full[ -]?stack|web|wordpress|php|javascript|react|platform) engineer|"
+    r"(software|front[ -]?end|back[ -]?end|full[ -]?stack|web|wordpress|php|javascript|react|platform|seo|"
+    r"(?:web|application) security|performance) engineer|technical seo|seo (?:technique|consultant|specialist|expert)|"
+    r"consultant seo|expert seo|sp[ée]cialiste seo|r[ée]f[ée]renceu|performance web|web performance|"
+    r"s[ée]curit[ée] web|web security|"
     r"wordpress|woocommerce|shopify|drupal|php|laravel|symfony|full[ -]?stack|front[ -]?end|back[ -]?end)",
     re.I,
 )
@@ -629,6 +634,7 @@ def fetch_boamp(src: dict[str, Any]) -> list[dict[str, Any]]:
     terms = (
         "site internet", "site web", "sites internet", "application web", "plateforme web", "refonte du site",
         "refonte de site", "développement web", "accessibilité numérique", "portail web", "wordpress", "woocommerce",
+        "référencement naturel", "hébergement de site", "maintenance de site", "maintenance du site",
         "drupal", "joomla", "prestashop", "site vitrine", "boutique en ligne", "e-commerce", "intranet", "extranet",
         "tierce maintenance applicative",
     )
@@ -682,7 +688,7 @@ APPROCH_URL = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/p
 APPROCH_TERMS = (
     "site internet", "site web", "sites internet", "portail", "wordpress", "drupal", "application mobile",
     "application web", "plateforme web", "refonte", "intranet", "extranet", "e-commerce", "boutique en ligne",
-    "accessibilité numérique",
+    "accessibilité numérique", "référencement naturel", "hébergement de site", "maintenance de site",
 )
 
 
@@ -850,7 +856,8 @@ def fetch_404works(src: dict[str, Any]) -> list[dict[str, Any]]:
 SIMAP_WEB_TITLE_RE = re.compile(
     r"(web|site internet|internet|wordpress|drupal|typo3|joomla|\bcms\b|portail|portal|"
     r"plateforme (?:web|numérique|digitale|en ligne)|online|e-?shop|onlineshop|e-?commerce|application|"
-    r"applikation|applicazione|logiciel|software|digital|numérique|intranet|extranet)",
+    r"applikation|applicazione|logiciel|software|digital|numérique|intranet|extranet|\bseo\b|suchmaschinen|"
+    r"référencement naturel)",
     re.I,
 )
 
@@ -862,7 +869,7 @@ def fetch_simap(src: dict[str, Any]) -> list[dict[str, Any]]:
     # L'API ne gère bien que des mots-clés simples : une requête par mot-clé, puis filtre sur le titre
     keywords = src.get("keywords") or [
         "wordpress", "website", "webseite", "internetauftritt", "webapplikation", "drupal", "typo3",
-        "joomla", "onlineshop", "portail", "webportal",
+        "joomla", "onlineshop", "portail", "webportal", "seo", "suchmaschinenoptimierung",
     ]
     cutoff = (datetime.now(timezone.utc) - timedelta(days=max_age)).strftime("%Y-%m-%d")
     seen: set[str] = set()

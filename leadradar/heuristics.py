@@ -73,6 +73,22 @@ PAIN_PATTERNS: list[tuple[re.Pattern, int, str, str]] = [
         r"maintenance (?:du site|wordpress|web)|tierce maintenance|site caído|sitio caído|site fora do ar|site invadido)\b",
         re.I,
     ), 2, "web_project", "Urgence / Maintenance site"),
+    # SEO technique et performance web (tous CMS)
+    (re.compile(
+        r"(\bseo\b|référencement (?:naturel|technique)|\bcore web vitals\b|\bpage ?speed\b|\blighthouse\b|"
+        r"search console|indexation|donn[ée]es structur[ée]es|schema(?:\.org| markup)|technical seo|"
+        r"posicionamiento (?:web|seo)|otimiza[cç][aã]o (?:de )?(?:site|seo)|"
+        r"site (?:trop )?lent|slow (?:website|site|page)|temps de chargement|load(?:ing)? time|"
+        r"optimi[sz]ation des performances|web performance|site speed)",
+        re.I,
+    ), 2, "web_project", "SEO / Performance web"),
+    # Sécurité de site web (audit, durcissement, nettoyage)
+    (re.compile(
+        r"(s[ée]curit[ée] (?:du|de|d['’]un) site|website security|web security|security hardening|durcissement|"
+        r"\bpentest|test d['’]intrusion|vuln[ée]rabilit|wordfence|sucuri|\bwaf\b|certificat ssl|"
+        r"seguran[cç]a (?:do|de) site|seguridad (?:web|del sitio))",
+        re.I,
+    ), 2, "web_project", "Sécurité site web"),
     # Stack web classique
     (re.compile(r"\b(php|laravel|symfony|react|next\.?js|vue\.?js|node\.?js|typescript|full[- ]?stack)\b", re.I), 1, "web_project", "Stack web"),
     (re.compile(r"\b(bubble\.io|bubble app|saas mvp|mvp to prod)\b", re.I), 1, "freelance", "Produit / MVP"),
@@ -85,6 +101,9 @@ NEGATIVE_PATTERNS: list[tuple[re.Pattern, int, str]] = [
     (re.compile(r"\b(hire me|offering my services|i offer freelance|i specialize in building|accepting new clients?|open to work|open for freelance|seeking work|looking for freelance work|looking for (new )?projects?)\b", re.I), -6, "Auto-promo prestataire"),
     (re.compile(r"\b(je suis disponible|je propose mes services|disponible pour vos missions|procuro vaga|estou disponível para freela|ofrezco mis servicios|busco trabajo como|disponible para proyectos)\b", re.I), -7, "Auto-promo freelance"),
     (re.compile(r"\b(show hn:|check out my|i built a|just launched my|roast my|feedback on my landing|promote your|monthly promo)\b", re.I), -3, "Auto-promo produit"),
+    (re.compile(r"\b(netlinking|link ?building|backlinks? outreach|guest posts?|community manager|"
+                r"r[ée]dacteur web|copywriter|content writer|google ads|paid ads|growth marketing|\bsem\b|"
+                r"tr[áa]fego pago|social media manager)\b", re.I), -3, "Marketing pur"),
     (re.compile(r"\b(homework|bootcamp|first job|junior resume|cv review|leet ?code|interview prep|unpaid|equity only|rev[- ]?share only)\b", re.I), -4, "Non-payé / Étudiant / CV"),
 ]
 
