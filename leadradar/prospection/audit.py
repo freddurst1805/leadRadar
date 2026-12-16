@@ -114,9 +114,17 @@ _WP_VER_RES = [
     re.compile(r"wp-includes/js/wp-embed(?:\.min)?\.js\?ver=(\d+\.\d+(?:\.\d+)?)", re.I),
 ]
 _EMAIL_NOISE = (
-    "example.", "sentry", "wixpress", "@2x", "@3x", "domain.com", "email.com", "yourdomain", "votredomaine",
+    "example.", "exemple.", "ejemplo.", "exemplo.", "sentry", "wixpress", "@2x", "@3x",
+    "domain.com", "domaine.com", "domaine.fr", "domaine.ch", "email.com",
+    "yourdomain", "votredomaine", "votre-domaine", "mondomaine", "mon-domaine",
+    "yourcompany", "company.com", "votre-entreprise", "votreentreprise", "mon-entreprise", "monentreprise",
+    "entreprise.com", "entreprise.fr", "entreprise.ch", "societe.com", "societe.fr",
+    "tudominio", "tuempresa", "seudominio", "suaempresa", "seuemail", "seunome",
+    "utilisateur@", "nom@", "prenom", "nome@", "nombre@", "john.doe", "jane.doe", "dupont",
+    "email@", "test@", "noreply", "no-reply", "donotreply",
     "godaddy", "schema.org", "w3.org", "core-js", "jquery", "bootstrap", "wordpress.org",
 )
+_PLACEHOLDER_ATTR_RE = re.compile(r"\bplaceholder\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.I)
 _ASSET_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".css", ".js", ".woff", ".woff2")
 _CONTACT_HINTS = ("contact", "contato", "contacto", "fale-conosco", "faleconosco", "nous-contacter", "kontakt")
 _LEGAL_HINTS = ("mentions-legales", "mentions_legales", "mentionslegales", "mentions légales", "legal", "impressum",
@@ -473,7 +481,9 @@ def extract_contacts(html_text: str, base_url: str) -> dict[str, Any]:
         if not legal_page and any(h in probe for h in _LEGAL_HINTS):
             legal_page = absolute
 
-    for addr in _EMAIL_RE.findall(unescape(html_text[:900_000])):
+    mailto_set: set[str] = {a.strip().strip(".").lower() for a in emails}
+    stripped_html = _PLACEHOLDER_ATTR_RE.sub("", _TAG_RE.sub(" ", html_text[:900_000]))
+    for addr in _EMAIL_RE.findall(unescape(stripped_html)):
         emails.append(addr)
 
     clean: list[str] = []
@@ -481,8 +491,13 @@ def extract_contacts(html_text: str, base_url: str) -> dict[str, Any]:
         a = addr.strip().strip(".").lower()
         if not _EMAIL_RE.fullmatch(a) or a.endswith(_ASSET_EXT) or any(n in a for n in _EMAIL_NOISE):
             continue
+        local, _, dom = a.partition("@")
+        if a not in mailto_set and (len(local) > 36 or (len(local) > 28 and not any(ch in local for ch in "._-"))):
+            continue
         if a not in clean:
             clean.append(a)
+    if base_host and len(clean) > 1:
+        clean.sort(key=lambda a: (0 if host_key(a.partition("@")[2]) == base_host else 1))
     return {
         "emails": clean[:5],
         "phones": list(dict.fromkeys(p for p in phones if p))[:4],

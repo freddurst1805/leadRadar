@@ -432,6 +432,12 @@ def crawl_site(
     result["languages"] = langs[:8]
     result["signals"] = signals
     result["tech"] = sorted(stack_found)[:15]
+    if base_host and len(emails) > 1:
+        _low_prio = ("support", "help", "sav", "info-client", "billing", "compta", "dpo", "privacy", "rgpd", "legal")
+        emails.sort(key=lambda a: (
+            0 if audit_mod.host_key(a.partition("@")[2]) == base_host else 1,
+            1 if a.partition("@")[0] in _low_prio else 0,
+        ))
     result["contacts"] = {
         "emails": emails[:8],
         "email_source_url": email_src,

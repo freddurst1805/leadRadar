@@ -232,3 +232,16 @@ class AgencyRoutingAndPromptTest(unittest.TestCase):
         self.assertEqual(qualifier._short_brand_name("Création de site internet Genève | Helveit"), "Helveit")
         self.assertEqual(qualifier._short_brand_name("Agence web Genève - Pixelium.ch"), "Pixelium.ch")
         self.assertEqual(qualifier._short_brand_name("Swiss Tomato"), "Swiss Tomato")
+
+    def test_extract_contacts_filters_placeholders_and_glued_emails(self):
+        html = (
+            "<html><body>"
+            '<input type="email" placeholder="marie@votre-entreprise.ch" />'
+            "<p>Exemple : utilisateur@domaine.com</p>"
+            "<p>prendrerendezvousavecvincentlehmannsoleildigital@soleil-digital.ch</p>"
+            "<p>Contact : hello@holographisme.com</p>"
+            "<p>Tiers : info@partenaire-externe.ch</p>"
+            "</body></html>"
+        )
+        c = audit.extract_contacts(html, "https://www.holographisme.com/contact")
+        self.assertEqual(c["emails"], ["hello@holographisme.com", "info@partenaire-externe.ch"])
