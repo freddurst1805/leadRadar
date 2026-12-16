@@ -132,17 +132,33 @@ TLDS_BRAND = (".agency", ".studio", ".digital", ".io", ".net", ".eu")
 
 # Ce qu'une agence web écrit sur sa page d'accueil, regroupé par famille (texte sans accents, en minuscules).
 FAMILIES: dict[str, tuple[str, ...]] = {
-    "création de sites": ("creation de site", "creation de sites", "creation site", "site internet", "sites internet",
-                          "site web", "sites web", "site vitrine", "sites vitrines", "refonte de site", "refonte de votre site",
-                          "conception de site", "realisation de site", "site sur mesure", "sites sur mesure", "site sur-mesure"),
-    "développement web": ("developpement web", "application web", "applications web", "developpeur web",
-                          "developpeurs web", "integration web", "webapp"),
-    "e-commerce": ("e-commerce", "ecommerce", "boutique en ligne", "boutiques en ligne", "woocommerce",
-                   "prestashop", "shopify", "magento", "site marchand"),
-    "référencement": ("referencement", " seo ", "seo,", "seo.", "(seo)", "seo :"),
+    "création de sites": (
+        "creation de site", "creation de sites", "creation site", "site internet", "sites internet",
+        "site web", "sites web", "site vitrine", "sites vitrines", "refonte de site", "refonte de votre site",
+        "conception de site", "realisation de site", "site sur mesure", "sites sur mesure", "site sur-mesure",
+        "website design", "website creation", "custom website", "website development", "web development",
+        "creacion de sitios", "diseno web", "desarrollo web", "sitios web", "paginas web",
+        "criacao de sites", "criacao de site", "desenvolvimento de sites",
+    ),
+    "développement web": (
+        "developpement web", "application web", "applications web", "developpeur web",
+        "developpeurs web", "integration web", "webapp",
+        "web app", "web application", "custom development", "digital solutions",
+        "aplicacion web", "aplicacao web", "desenvolvimento web",
+    ),
+    "e-commerce": (
+        "e-commerce", "ecommerce", "boutique en ligne", "boutiques en ligne", "woocommerce",
+        "prestashop", "shopify", "magento", "site marchand",
+        "online store", "online shop", "tienda online", "comercio electronico", "loja virtual", "loja online",
+    ),
+    "référencement": ("referencement", " seo ", "seo,", "seo.", "(seo)", "seo :", "search engine optimization", "posicionamiento web", "posicionamiento seo"),
     "CMS": ("wordpress", "drupal", "webflow", "joomla", "typo3"),
-    "agence": ("agence web", "agence digitale", "agence de communication", "studio web", "webdesign", "web design",
-               "agence de creation", "agence de developpement"),
+    "agence": (
+        "agence web", "agence digitale", "agence de communication", "studio web", "webdesign", "web design",
+        "agence de creation", "agence de developpement",
+        "web agency", "digital agency", "digital studio", "creative agency", "creative studio",
+        "agencia web", "agencia digital", "agencia de marketing digital", "estudio digital", "estudio web",
+    ),
 }
 SPECIALTIES: dict[str, tuple[str, ...]] = {
     "WordPress": ("wordpress",), "WooCommerce": ("woocommerce",), "PrestaShop": ("prestashop",),
@@ -154,12 +170,13 @@ SHOP_SPECIALTIES = {"WooCommerce", "PrestaShop", "Shopify", "Magento", "E-commer
 CMS_SPECIALTIES = {"WordPress", "WooCommerce", "PrestaShop", "Shopify", "Drupal", "Magento", "Webflow"}
 RECRUIT_HINTS = (
     ("freelance", 3), ("partenaire", 3), ("partenariat", 3), ("sous-traitance", 3),
+    ("parceiro", 3), ("parceria", 3), ("partner", 2), ("colaboracion", 2),
     ("recrutement", 2), ("recrute", 2), ("rejoindre", 2), ("rejoignez", 2), ("carriere", 2),
-    ("career", 1), ("jobs", 1), ("emploi", 1), ("join", 1),
+    ("career", 1), ("jobs", 1), ("emploi", 1), ("join", 1), ("vagas", 1), ("empleo", 1), ("trabalhe", 1),
 )
 # Titres de page d'hébergeurs et de créateurs de sites en libre-service : ce ne sont pas des agences.
 SELF_SERVICE_TITLES = ("hebergement", "nom de domaine", "noms de domaine", "creer un site", "creez votre site",
-                       "creer votre site", "site builder", "logiciel de creation")
+                       "creer votre site", "site builder", "website builder", "web hosting", "logiciel de creation")
 EMAIL_PREFERRED = ("contact", "hello", "bonjour", "info", "agence", "studio", "projet", "projets", "commercial", "devis", "salut")
 EMAIL_AVOID = ("dpo", "rgpd", "gdpr", "privacy", "noreply", "no-reply", "donotreply", "abuse", "postmaster", "compta",
                "facturation", "factures", "invoice", "billing", "support", "sav", "presse", "press")

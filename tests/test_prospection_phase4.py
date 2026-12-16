@@ -7,8 +7,10 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from leadradar.prospection import agencies, places, portugal_rnt, quebec_sit
+from leadradar.prospection import agencies, audit, places, playbooks, portugal_rnt, qualifier, quebec_sit
+from leadradar.prospection.service import ProspectionService
 from leadradar.prospection.store import ProspectStore
 
 
@@ -128,3 +130,105 @@ class PortugalAndQuebecRegistriesTest(unittest.TestCase):
         self.assertEqual(rows[0]["country"], "ca")
         self.assertEqual(rows[0]["email"], "bonjour@aubergemagog.ca")
         self.assertEqual(rows[0]["source_url"], "https://www.donneesquebec.ca/test")
+
+
+class AgencyRoutingAndPromptTest(unittest.TestCase):
+    def test_places_agency_uses_agency_qualify_not_audit_site(self):
+        with tempfile.TemporaryDirectory() as td:
+            svc = ProspectionService(db_path=Path(td) / "test.db")
+            try:
+                ids, _ = svc.store.add_candidates(
+                    [{
+                        "name": "Atelier Leman",
+                        "website": "https://atelier-leman.example/",
+                        "host_key": "atelier-leman.example",
+                        "playbook_id": "agences-web",
+                        "country": "ch",
+                        "locale": "fr-FR",
+                    }],
+                    trade="agence web",
+                    place="Genève",
+                    campaign="Places · agence web Genève",
+                    lang="fr",
+                    origin=places.ORIGIN,
+                )
+                fake_res = {
+                    "url": "https://atelier-leman.example/",
+                    "final_url": "https://atelier-leman.example/",
+                    "host": "atelier-leman.example",
+                    "kind": "agency",
+                    "opportunity": 7,
+                    "defects": [],
+                    "notes": [],
+                    "contacts": {"emails": ["hello@atelier-leman.example"]},
+                    "agency": {"specialties": ["WordPress"], "own_cms": "WordPress", "site_name": "ShouldNotOverwrite"},
+                }
+                with mock.patch.object(agencies, "qualify", return_value=fake_res) as q_spy, \
+                     mock.patch.object(audit, "audit_site", side_effect=AssertionError("audit_site must not run for agences-web")), \
+                     mock.patch("leadradar.prospection.deliverability.check_email_mx", return_value={"status": "ok"}):
+                    audited, ready = svc._audit_many(ids)
+                self.assertEqual((audited, ready), (1, 1))
+                self.assertEqual(q_spy.call_count, 1)
+                saved = svc.store.get(ids[0])
+                self.assertEqual(saved["kind"], "agency")
+                self.assertEqual(saved["defects"], [])
+                self.assertEqual(saved["name"], "Atelier Leman")
+            finally:
+                svc.stop()
+                if svc._worker_thread:
+                    svc._worker_thread.join(timeout=3)
+
+    def test_agency_qualify_recognizes_english_agency(self):
+        pg = audit._Page()
+        pg.final_url = "https://alpine-digital.example/"
+        pg.status = 200
+        pg.html = (
+            "<html lang='en'><head><title>Alpine Digital — Web Agency</title></head>"
+            "<body><h1>Custom website development and online store</h1>"
+            "<p>We build WordPress and Shopify projects. <a href='mailto:hi@alpine-digital.example'>hi@alpine-digital.example</a></p>"
+            "<a href='/careers'>Join us</a></body></html>"
+        )
+        with mock.patch.object(audit, "fetch_page", return_value=pg):
+            res = agencies.qualify("https://alpine-digital.example/")
+        self.assertEqual(res["kind"], "agency")
+        self.assertEqual(res["defects"], [])
+        self.assertGreaterEqual(res["opportunity"], 5)
+        self.assertIn("WordPress", res["agency"]["specialties"])
+
+    def test_agency_prompt_hides_defects_and_negative_signals(self):
+        pb = playbooks.DEFAULT_PLAYBOOK_BY_ID["agences-web"]
+        prospect = {
+            "name": "Atelier Leman",
+            "website": "https://atelier-leman.example/",
+            "kind": "site",
+            "lang": "fr",
+            "country": "ch",
+            "defects": [{"severity": 3, "label": "WordPress ancien", "detail": "WordPress 6.5 vs 7.2"}],
+            "signals": {
+                "signals": [
+                    {"code": "no_schema", "polarity": "info", "label": "Pas de Schema.org", "evidence": "absent", "url": ""},
+                    {"code": "recruit_page", "polarity": "opportunity", "label": "Page recrutement", "evidence": "/jobs", "url": "https://atelier-leman.example/jobs"},
+                ],
+                "tech": ["WordPress"],
+                "pages": [],
+            },
+            "audit": {"agency": {"specialties": ["WordPress", "WPML"], "own_cms": "WordPress"}},
+        }
+        system, user = qualifier.build_prompts(prospect, pb, locale="fr-FR", profile=("x" * 500) + " Références agences suisses : AlphaTest.")
+        self.assertIn("MODE AGENCE", system)
+        self.assertIn("temps plein", system)
+        self.assertIn("AlphaTest", user)
+        self.assertNotIn("Défauts techniques", user)
+        self.assertNotIn("WordPress ancien", user)
+        self.assertNotIn("Pas de Schema.org", user)
+        self.assertIn("Page recrutement", user)
+        self.assertNotIn("SIREN ?", user)
+
+    def test_short_brand_name_strips_seo_suffixes(self):
+        self.assertEqual(
+            qualifier._short_brand_name("ABiL MEDiAS - Agence communication - Création site internet - Stratégies en communication"),
+            "ABiL MEDiAS",
+        )
+        self.assertEqual(qualifier._short_brand_name("Création de site internet Genève | Helveit"), "Helveit")
+        self.assertEqual(qualifier._short_brand_name("Agence web Genève - Pixelium.ch"), "Pixelium.ch")
+        self.assertEqual(qualifier._short_brand_name("Swiss Tomato"), "Swiss Tomato")

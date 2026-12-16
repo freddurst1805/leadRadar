@@ -1437,11 +1437,17 @@
 
     const ag = a.agency || null;
     const isAgency = p.kind === "agency" || p.kind === "not_agency";
+    const regBits = [
+      ag.siren ? `<a href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(ag.siren)}" target="_blank" rel="noopener">SIREN ${esc(ag.siren)}</a>` : "",
+      ag.naf_label ? esc(ag.naf_label) : "",
+      ag.effectif_label ? esc(ag.effectif_label) : "",
+      ag.created ? `créée en ${esc(String(ag.created).slice(0, 4))}` : "",
+    ].filter(Boolean);
     const agencySection = isAgency && ag ? `
       <section class="px-d-sec">
         <h4>Ce qu'on sait de l'agence</h4>
-        <div class="px-kv"><span>Registre</span><div>${ag.siren ? `<a href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(ag.siren)}" target="_blank" rel="noopener">SIREN ${esc(ag.siren)}</a>` : ""}${ag.naf_label ? " · " + esc(ag.naf_label) : ""}${ag.effectif_label ? " · " + esc(ag.effectif_label) : ""}${ag.created ? " · créée en " + esc(String(ag.created).slice(0, 4)) : ""}</div></div>
-        <div class="px-kv"><span>Site</span><div>${ag.matched_by === "siren" ? "Vérifié : son numéro SIREN figure sur le site." : "Reconnu à son nom (pas de SIREN affiché) : vérifie avant d'écrire."}</div></div>
+        ${regBits.length ? `<div class="px-kv"><span>Registre</span><div>${regBits.join(" · ")}</div></div>` : ""}
+        ${ag.matched_by ? `<div class="px-kv"><span>Site</span><div>${ag.matched_by === "siren" ? "Vérifié : son numéro SIREN figure sur le site." : "Reconnu à son nom (pas de SIREN affiché) : vérifie avant d'écrire."}</div></div>` : ""}
         <div class="px-kv"><span>Ce qu'elle fait</span><div>${(ag.specialties || []).length ? ag.specialties.map((x) => `<span class="px-chip px-chip-skill">${esc(x)}</span>`).join(" ") : `<span class="muted">${esc((ag.families || []).join(", ") || "rien de précis sur la page d'accueil")}</span>`}${ag.own_cms ? ` <span class="muted small">· son site : ${esc(ag.own_cms)}</span>` : ""}</div></div>
         ${ag.recruit_page ? `<div class="px-kv"><span>Recrutement</span><div><a href="${esc(ag.recruit_page)}" target="_blank" rel="noopener">${esc(ag.recruit_label || "Page recrutement")}</a></div></div>` : ""}
         ${notes}

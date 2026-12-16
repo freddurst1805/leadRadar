@@ -100,6 +100,35 @@ def engine_session(
     raise LLMUnavailable("Serveur IA local injoignable (démarre Ajean ou active le démarrage automatique).")
 
 
+_SEO_SEG_WORDS = (
+    "creation de site", "création de site", "agence web", "agence digitale", "agence de communication",
+    "agence communication", "site internet", "sites internet", "marketing digital", "strategies en communication",
+    "stratégies en communication", "referencement", "référencement", "seo", "webdesign", "web design",
+    "developpement web", "développement web", "atelier de communication", "digital marketing",
+    "digital growth", "e-commerce", "ecommerce", "geneve", "genève", "lausanne", "suisse", "paris", "lyon",
+)
+
+
+def _short_brand_name(name: str) -> str:
+    """Nettoie un titre Google Places SEO à rallonge (« ABiL MEDiAS - Agence web - ... » -> « ABiL MEDiAS »)."""
+    raw = re.sub(r"\s+", " ", (name or "").strip())
+    if not raw or len(raw) <= 28 and not any(sep in raw for sep in (" | ", " - ", " – ", " — ")):
+        return raw
+    parts = [p.strip(" ,;:-–—|·") for p in re.split(r"\s+(?:\||-|–|—|·)\s+", raw) if p.strip(" ,;:-–—|·")]
+    if len(parts) <= 1:
+        return raw[:60]
+
+    def _seo_score(seg: str) -> tuple[int, int]:
+        low = seg.lower()
+        hits = sum(1 for w in _SEO_SEG_WORDS if w in low)
+        return (hits, len(seg))
+
+    non_seo = [p for p in parts if _seo_score(p)[0] == 0]
+    if non_seo:
+        return min(non_seo, key=len)[:60]
+    return min(parts, key=_seo_score)[:60]
+
+
 def _timezone_note(locale: str) -> str:
     if locale == "fr-CA":
         return "Développeur francophone basé en Amérique du Sud (UTC-3, à 1 ou 2 heures d'écart avec le Québec)."
@@ -130,23 +159,78 @@ def build_prompts(
         else "N'invente et ne cite AUCUN prix."
     )
 
+    is_agency_mode = playbook.get("id") == "agences-web" or prospect.get("kind") == "agency"
+    short_name = _short_brand_name(str(prospect.get("name") or ""))
+    agency_rule = (
+        "8. MODE AGENCE (PAIR-À-PAIR, OPTION B — STYLE SOBRE ET NON INVASIF) :\n"
+        "   - Ce prospect est une agence web/digitale, PAS un client final. Ne critique JAMAIS son propre site "
+        "(lenteur, version WordPress/CMS, responsive, SEO, formulaire, pied de page, Schema.org, mono-langue) "
+        "et ne lui propose JAMAIS d'auditer, corriger, optimiser ou refaire son propre site.\n"
+        "   - INTRO ULTRA-SOBRE (OBLIGATOIRE) : 1 seule phrase courte (12 à 20 mots) et neutre qui indique "
+        "uniquement le point commun de métier ou de stack qui motive le contact (ex. « Je vous contacte car j'ai vu "
+        "que [Marque] travaille sur des projets [WordPress et e-commerce] qui recoupent bien mon profil. »).\n"
+        "   - INTERDICTIONS STRICTES DANS L'INTRO ET LE CORPS :\n"
+        "     * Ne JAMAIS compter leurs projets, employés, clients ou bureaux (ex. interdit : « 8 sur 11 », « 5 personnes », « 4 bureaux », « 200+ clients »).\n"
+        "     * Ne JAMAIS citer les noms de leurs clients, marques ou réalisations du portfolio.\n"
+        "     * Ne JAMAIS commenter ni expliquer leur métier (interdit : « ce qui demande une capacité au-delà du CMS », « un périmètre technique large », « exigeant côté développement »).\n"
+        "     * Ne JAMAIS supposer ni juger leur charge ou organisation interne (interdit : « j'imagine que… », « je suppose que… », « la capacité peut fluctuer », « équilibre fragile », « structure réduite »).\n"
+        "     * Ne JAMAIS réexpliquer la marque blanche (interdit : « sans que vos clients sachent… », « en sous-traitance discrète »).\n"
+        "     * Évite les tics IA (« En parcourant…, j'ai remarqué », « Concrètement : », « pourrait avoir du sens »).\n"
+        "   - SPECTRE COMPLET : indique toujours clairement qu'il peut prendre en charge des projets de TOUTE envergure "
+        "(complets de A à Z, complexes ou gros volumes), des missions longues ou à temps plein en prestataire "
+        "(régie, forfait, marque blanche ou lead dev / Tech Lead), tout comme un appui ponctuel. Ne réduis pas "
+        "le message à un « petit renfort ».\n"
+        "   - RÉFÉRENCES : tu peux mentionner l'expérience avec des agences (dont en Suisse) car c'est dans le profil, "
+        "mais NE CITE PAS nommément ses agences clientes à un concurrent (dis simplement « des agences suisses »).\n"
+        "   - OBJETS ET NOMS : utilise uniquement le nom court de la marque (jamais un titre SEO avec « - » ou « | »). "
+        "Évite de commencer systématiquement l'objet par « Renfort » ; privilégie des objets sobres et variés "
+        "(ex. « Collaboration dev full-stack », « Dev senior WordPress / PHP », « Développeur full-stack — [Marque] », « Collaboration dev web — [Marque] »).\n"
+        "   - GÉOGRAPHIE : inutile de mentionner l'Amérique du Sud ou la localisation en J0 (tu peux préciser « aux heures européennes » uniquement si utile).\n"
+        "   - Exemple de ton cible (à adapter librement, ne pas recopier mot pour mot) :\n"
+        "     « Bonjour [Prénom],\\n\\n"
+        "Je vous contacte car j'ai vu que [Marque] travaille sur des projets WordPress et e-commerce qui recoupent bien mon profil.\\n\\n"
+        "Je suis développeur web senior full-stack indépendant (20 ans d'expérience) et je collabore déjà avec des agences suisses. "
+        "J'interviens sur des projets de toute envergure — de A à Z, en mission longue ou à temps plein en prestataire, "
+        "ou en appui ponctuel en marque blanche (WordPress/WooCommerce, PHP, React/Node, APIs).\\n\\n"
+        "Est-ce qu'il vous arrive de collaborer avec un dev externe sur vos projets ? »\n"
+        "   - Dans `needs`, liste sobrement les axes de collaboration potentiels sur ses projets clients "
+        "(stack technique, e-commerce, applis métiers, multilingue, recrutement).\n"
+        if is_agency_mode
+        else ""
+    )
+
     system = (
         "Tu es un analyste commercial et rédacteur B2B exigeant qui travaille pour un développeur web senior indépendant.\n"
-        "On te donne : un playbook (offre + critères), les constats techniques, les signaux métier détectés, et des extraits réels de 1 à 5 pages du site d'un prospect.\n\n"
-        "RÈGLES STRICTES (ANTI-HALLUCINATION) :\n"
+        + (
+            "On te donne : un playbook agence (collaboration / prestataire / marque blanche), les spécialités et signaux métier détectés, et des extraits réels de 1 à 5 pages du site de l'agence.\n\n"
+            if is_agency_mode
+            else "On te donne : un playbook (offre + critères), les constats techniques, les signaux métier détectés, et des extraits réels de 1 à 5 pages du site d'un prospect.\n\n"
+        )
+        + "RÈGLES STRICTES (ANTI-HALLUCINATION) :\n"
         "1. Analyse `summary_fr`, `reason` et `offer_angle` TOUJOURS en français.\n"
         "2. `fit` = 'yes' (vraie cible prioritaire avec un angle concret), 'maybe' (cible possible mais doute ou angle léger), 'no' (hors cible selon les critères d'exclusion ou aucun besoin réel).\n"
         "3. `score` entier de 0 à 10 cohérent avec `fit` ('no' <= 3, 'maybe' 4-6, 'yes' 7-10).\n"
         "4. `decision_maker` : prénom + nom (+ rôle) UNIQUEMENT s'il est explicitement écrit dans les extraits ; sinon chaîne vide ''.\n"
-        "5. `needs` (0 à 3) : chaque besoin DOIT être prouvé par un fait réel (`evidence`) tiré des défauts, signaux ou extraits fournis. N'invente JAMAIS de chiffre, de trafic, de baisse de ventes, de client ni de défaut non fourni. Pour `url`, réutilise uniquement une URL exacte présente dans le dossier (ou '').\n"
-        "6. Si `fit == 'no'`, retourne `sequence: []` (ne rédige aucun e-mail).\n"
+        + (
+            "5. `needs` (0 à 3) : chaque besoin DOIT être prouvé par un fait réel (`evidence`) tiré des spécialités, signaux ou extraits fournis. N'invente JAMAIS de chiffre, d'effectif, de client ni de besoin non fourni. Pour `url`, réutilise uniquement une URL exacte présente dans le dossier (ou '').\n"
+            if is_agency_mode
+            else "5. `needs` (0 à 3) : chaque besoin DOIT être prouvé par un fait réel (`evidence`) tiré des défauts, signaux ou extraits fournis. N'invente JAMAIS de chiffre, de trafic, de baisse de ventes, de client ni de défaut non fourni. Pour `url`, réutilise uniquement une URL exacte présente dans le dossier (ou '').\n"
+        )
+        + "6. Si `fit == 'no'`, retourne `sequence: []` (ne rédige aucun e-mail).\n"
         f"7. Si `fit` est 'yes' ou 'maybe', rédige une séquence de 3 e-mails (étapes 1/2/3 aux jours J+{days[0]}, J+{days[1]}, J+{days[2]}) dans la langue : {lang_desc}.\n"
-        "   - Étape 1 (J0) : 70 à 130 mots. Salutation simple, 1 observation ultra-précise tirée du site/des besoins prouvés, proposition courte adaptée au playbook, 1 seule question simple pour finir.\n"
-        "   - Étape 2 (relance) : 40 à 80 mots. Angle complémentaire ou deuxième observation concrète (pas de « je me permets de vous relancer »).\n"
-        "   - Étape 3 (clôture) : 25 à 55 mots. Courte et élégante, laisse la porte ouverte sans pression.\n"
-        "   - Sans émoji, sans liste à puces, sans titre, sans signature (ajoutée automatiquement ensuite), sans formule creuse ni urgence artificielle.\n"
+        + (
+            "   - Étape 1 (J0) : 60 à 95 mots. Salutation simple, 1 seule phrase d'intro courte et neutre sur le point commun de stack/métier (SANS chiffre, SANS nom de client, SANS commentaire sur leur boîte), présentation concise (20 ans, agences suisses, toute envergure / temps plein / ponctuel, 3–4 technos clés), puis 1 seule question simple.\n"
+            "   - Étape 2 (relance) : 35 à 65 mots. Courte et courtoise, sans commentaire sur leur boîte ni « je me permets de vous relancer ».\n"
+            "   - Étape 3 (clôture) : 20 à 45 mots. Directe et élégante, laisse la porte ouverte sans pression.\n"
+            if is_agency_mode
+            else "   - Étape 1 (J0) : 70 à 130 mots. Salutation simple, 1 observation ultra-précise tirée du site/des besoins prouvés, proposition courte adaptée au playbook, 1 seule question simple pour finir.\n"
+            "   - Étape 2 (relance) : 40 à 80 mots. Angle complémentaire ou deuxième observation concrète (pas de « je me permets de vous relancer »).\n"
+            "   - Étape 3 (clôture) : 25 à 55 mots. Courte et élégante, laisse la porte ouverte sans pression.\n"
+        )
+        + "   - Sans émoji, sans liste à puces, sans titre, sans signature (ajoutée automatiquement ensuite), sans formule creuse ni urgence artificielle.\n"
         f"   - {price_rule}\n"
-        f"   - Contexte fuseau horaire (à mentionner brièvement seulement si pertinent, ex. agences) : {_timezone_note(locale)}\n"
+        + ("" if is_agency_mode else f"   - Contexte fuseau horaire (à mentionner brièvement seulement si pertinent) : {_timezone_note(locale)}\n")
+        + f"{agency_rule}"
         "Retourne UNIQUEMENT un objet JSON valide conforme au schéma."
     )
 
@@ -158,11 +242,13 @@ def build_prompts(
     tech_list = signals.get("tech") or []
     agency = audit.get("agency") or {}
 
+    _agency_skip_signals = {"no_schema", "no_form", "no_multilingual", "pdf_menu", "no_direct_booking", "no_booking_rdv", "no_whatsapp", "no_ecommerce"}
+    visible_signals = [s for s in sig_list if not (is_agency_mode and s.get("code") in _agency_skip_signals)]
     defects_txt = "\n".join(
         f"- [gravité {d.get('severity')}] {d.get('label')}: {d.get('detail') or ''}" for d in defects[:8]
     ) or "Aucun défaut technique majeur relevé."
     sig_txt = "\n".join(
-        f"- [{s.get('polarity')}] {s.get('label')}: {s.get('evidence')} ({s.get('url') or ''})" for s in sig_list[:15]
+        f"- [{s.get('polarity')}] {s.get('label')}: {s.get('evidence')} ({s.get('url') or ''})" for s in visible_signals[:15]
     ) or "Aucun signal métier extrait."
     pages_txt = ""
     for pg in pages[:5]:
@@ -183,12 +269,19 @@ def build_prompts(
 
     agency_txt = ""
     if agency:
-        agency_txt = (
-            f"Données registre agence : SIREN {agency.get('siren') or '?'}, effectif {agency.get('effectif_label') or '?'}, "
-            f"NAF {agency.get('naf_label') or '?'}, spécialités détectées {', '.join(agency.get('specialties') or []) or 'aucune'}, "
-            f"CMS propre {agency.get('own_cms') or 'inconnu'}.\n"
-        )
+        parts = []
+        if agency.get("siren"):
+            parts.append(f"SIREN {agency['siren']}")
+        if agency.get("effectif_label"):
+            parts.append(f"effectif {agency['effectif_label']}")
+        if agency.get("naf_label"):
+            parts.append(f"NAF {agency['naf_label']}")
+        parts.append(f"spécialités détectées {', '.join(agency.get('specialties') or []) or 'aucune'}")
+        if agency.get("own_cms"):
+            parts.append(f"CMS propre {agency['own_cms']}")
+        agency_txt = f"Données agence : {', '.join(parts)}.\n"
 
+    defects_block = "" if is_agency_mode else f"\nDéfauts techniques :\n{defects_txt}\n"
     user = (
         f"=== PLAYBOOK : {playbook.get('name')} ===\n"
         f"Secteur visé : {playbook.get('sector')}\n"
@@ -196,16 +289,17 @@ def build_prompts(
         f"Critères CIBLE : {playbook.get('target_criteria')}\n"
         f"Critères À EXCLURE : {playbook.get('exclude_criteria')}\n"
         f"Ton souhaité : {playbook.get('tone')}\n"
-        f"Profil développeur (contexte, ne pas recopier) : {(profile or 'développeur web senior indépendant')[:350]}\n\n"
+        f"Profil développeur (contexte factuel autorisé, ne pas recopier) : {(profile or 'développeur web senior indépendant')[:3000]}\n\n"
         f"=== PROSPECT ===\n"
-        f"Nom : {prospect.get('name')}\n"
+        f"Nom court (à utiliser dans l'objet et le message) : {short_name}\n"
+        f"Nom complet : {prospect.get('name')}\n"
         f"Site : {audit.get('final_url') or prospect.get('website') or 'aucun'}\n"
         f"Métier / catégorie : {prospect.get('trade') or 'non précisé'}\n"
         f"Lieu : {prospect.get('place') or 'non précisé'} ({(prospect.get('country') or '').upper() or '?'})\n"
         f"Type de fiche : {prospect.get('kind')}\n"
         f"Technologies repérées : {', '.join(tech_list) or (audit.get('tech') or {}).get('cms') or 'inconnues'}\n"
         f"{agency_txt}"
-        f"\nDéfauts techniques :\n{defects_txt}\n"
+        f"{defects_block}"
         f"\nSignaux métier :\n{sig_txt}\n"
         f"\nExtraits réels du site :{pages_txt}"
     )

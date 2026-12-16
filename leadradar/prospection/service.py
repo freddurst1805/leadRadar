@@ -241,6 +241,11 @@ class ProspectionService:
             parts.append(f"{stats['suppressed']} exclu(s)")
         return (" · " + ", ".join(parts)) if parts else ""
 
+    @staticmethod
+    def _is_agency_prospect(p: dict[str, Any]) -> bool:
+        """Un prospect issu du registre agences ou du playbook `agences-web` est diagnostiqué comme une agence."""
+        return p.get("origin") == agencies.ORIGIN or p.get("playbook_id") == "agences-web"
+
     def _audit_many(self, ids: list[str], registry: dict[str, dict[str, Any]] | None = None) -> tuple[int, int]:
         """Diagnostique les prospects donnés, vérifie les MX et pose le garde-fou domaine abandonné.
 
@@ -265,7 +270,7 @@ class ProspectionService:
         def one(p: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None, dict[str, str] | None]:
             if self._cancel.is_set():
                 return p, None, None, None
-            if p.get("origin") == agencies.ORIGIN:
+            if self._is_agency_prospect(p):
                 known = (registry or {}).get(p["id"]) or (p.get("audit") or {}).get("agency") or {}
                 res = agencies.qualify(p["website"], known)
             else:
@@ -291,11 +296,12 @@ class ProspectionService:
                 if result is None:
                     continue
                 self.store.save_audit(p["id"], result, email_check=email_check, domain_warning=warning)
-                if p.get("origin") == agencies.ORIGIN:
-                    site_name = (result.get("agency") or {}).get("site_name") or ""
-                    if site_name and site_name != p["name"] and p["status"] == "new":
-                        self.store.update(p["id"], {"name": site_name})  # le nom tel que l'agence l'écrit
-                    if result.get("kind") == "agency" and (result.get("contacts") or {}).get("emails"):
+                if self._is_agency_prospect(p):
+                    if p.get("origin") == agencies.ORIGIN:
+                        site_name = (result.get("agency") or {}).get("site_name") or ""
+                        if site_name and site_name != p["name"] and p["status"] == "new":
+                            self.store.update(p["id"], {"name": site_name})  # le nom tel que l'agence l'écrit
+                    if result.get("kind") == "agency" and (p.get("email") or (result.get("contacts") or {}).get("emails")):
                         serious += 1
                 elif int(result.get("opportunity") or 0) >= 4:
                     serious += 1
@@ -625,7 +631,7 @@ class ProspectionService:
             f"{sector_label} · {agencies.departments_label(codes)} : {len(companies)} entreprise(s) du registre examinée(s) "
             f"({refused} écartée(s) : opposées à la prospection ou entreprises individuelles). "
             f"Site trouvé pour {len(pairs)}, dont {new_count} nouvelle(s){add_note} ; {qual_word}."
-            f"{stopped}{self._maybe_enqueue_auto_qualify(campaign, new_count)}"
+            f"{stopped}{self._maybe_enqueue_auto_qualify(campaign, new_count, playbook_id=playbook_id)}"
         )
         self.store.record_search(
             campaign,
@@ -687,10 +693,15 @@ class ProspectionService:
         add_note = self._filter_note(self.store.last_add_stats)
         audited, serious = self._audit_many(ids)
         stopped = " Arrêté avant la fin." if self._cancel.is_set() else ""
+        audit_note = (
+            f"{audited} site(s) analysé(s), {serious} agence(s) web confirmée(s) avec un e-mail."
+            if playbook_id == "agences-web"
+            else f"{audited} site(s) diagnostiqué(s), {serious} avec un défaut sérieux."
+        )
         summary = (
             f"Google Places « {query} » : {len(items)} établissement(s) actif(s), {new_count} nouveau(x){add_note}. "
-            f"{audited} site(s) diagnostiqué(s), {serious} avec un défaut sérieux."
-            f"{stopped}{self._maybe_enqueue_auto_qualify(campaign, new_count)}"
+            f"{audit_note}"
+            f"{stopped}{self._maybe_enqueue_auto_qualify(campaign, new_count, playbook_id=playbook_id)}"
         )
         self.store.record_search(campaign, kind="places", trade_id=playbook_id, place=query, include_no_site=include_no_site, lang=language_code[:2] or "fr", summary=summary)
         return summary
@@ -713,13 +724,16 @@ class ProspectionService:
 
     # ------------------------------------------------------------------ Crawl métier & Qualification IA en lot
 
-    def _maybe_enqueue_auto_qualify(self, campaign: str, new_count: int) -> str:
+    def _maybe_enqueue_auto_qualify(self, campaign: str, new_count: int, playbook_id: str = "") -> str:
         """Enfile une qualification IA pour `campaign` juste après une recherche si le réglage est activé."""
         if not campaign or new_count <= 0 or self._cancel.is_set() or self._stop_worker.is_set():
             return ""
         settings = self.store.get_settings()
         if settings.get("auto_qualify_after_search", "1") != "1":
             return ""
+        pb_id = (playbook_id or "").strip()
+        if pb_id and not self.store.get_playbook(pb_id):
+            pb_id = ""
         min_score = max(0, min(10, int(settings.get("nightly_min_score") or 3)))
         if not self.store.qualify_candidate_ids(campaign=campaign, min_score=min_score, limit=1):
             return ""
@@ -728,6 +742,7 @@ class ProspectionService:
                 return " Qualification IA déjà en file."
         self.enqueue_qualify(
             campaign=campaign,
+            playbook_id=pb_id,
             limit=max(25, min(200, int(new_count))),
             min_score=min_score,
             allow_autostart=settings.get("nightly_autostart_ai", "1") == "1",

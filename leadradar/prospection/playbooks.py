@@ -15,10 +15,13 @@ DEFAULT_PLAYBOOKS: tuple[dict[str, Any], ...] = (
         "countries": ["fr", "ch", "be", "ca", "pt", "es"],
         "trade_ids": [],
         "offer_pitch": (
-            "Renfort développeur web senior en marque blanche (20 ans d'expérience) quand la charge déborde "
-            "ou qu'un projet exige du sur-mesure : WordPress & WooCommerce en priorité (thèmes/plugins sur mesure, "
-            "WPML multilingue, refonte, performance, sécurité, maintenance), ainsi que PHP 8 (Laravel, Symfony), "
-            "JavaScript/TypeScript (React/Next.js, Vue) et SEO technique."
+            "Développeur web senior full-stack indépendant (20 ans d'expérience, déjà habitué à collaborer avec "
+            "des agences dont en Suisse). Disponible pour des interventions de toute envergure : prise en charge "
+            "de projets complets de A à Z, missions longues ou à temps plein en prestataire (régie, forfait, "
+            "marque blanche ou lead dev / Tech Lead), tout comme un renfort ponctuel sur un chantier complexe. "
+            "Stack complète : WordPress / WooCommerce / WPML (thèmes & plugins sur mesure, refonte, performance, "
+            "sécurité), PHP 8 (Laravel, Symfony, Filament), JavaScript/TypeScript (React, Next.js, Vue), "
+            "Node.js, Python, APIs, applis métiers sur mesure, IA (LLM/RAG/agents) et SEO technique."
         ),
         "target_criteria": (
             "Vraie agence web / studio digital / agence e-commerce (idéalement 2 à 50 personnes) qui conçoit, "
@@ -30,7 +33,10 @@ DEFAULT_PLAYBOOKS: tuple[dict[str, Any], ...] = (
             "agence de presse/imprimerie sans activité web, infogérance réseau pure, ou très grande ESN/groupe international."
         ),
         "signal_hints": ["wordpress", "woocommerce", "laravel", "prestashop", "shopify", "recruit_page", "case_studies", "multilingual"],
-        "tone": "Pair-à-pair entre professionnels du web : direct, concret, sans jargon commercial ni flatterie.",
+        "tone": (
+            "Pair-à-pair entre professionnels du web : direct, concret, sans jargon commercial ni flatterie. "
+            "Ne jamais critiquer ni proposer d'auditer ou refaire le propre site de l'agence : parler uniquement de renfort sur ses projets clients."
+        ),
         "sequence_days": [0, 5, 12],
         "min_score": 0,
         "enabled": True,

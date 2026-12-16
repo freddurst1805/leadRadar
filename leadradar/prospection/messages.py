@@ -553,11 +553,12 @@ def _ai_agency_message(client: Any, prospect: dict[str, Any], lang: str, signatu
     )
     system = (
         "Tu rédiges un premier e-mail d'un développeur web senior indépendant à une agence web qui ne l'attend pas. "
-        "Il propose ses services en marque blanche (renfort quand la charge déborde, développements sur mesure). "
+        "Il propose une collaboration de toute envergure en marque blanche ou en prestataire : "
+        "projets complets de A à Z, missions longues ou à temps plein, lead dev, ou renfort ponctuel sur mesure. "
         "Le message doit être humain, court et honnête.\n"
         "Règles strictes :\n"
-        "- 70 à 120 mots, sans titre, sans liste à puces, sans émoji.\n"
-        "- Une phrase d'accroche qui ne cite que les faits fournis sur l'agence, puis qui il est, ce qu'il propose.\n"
+        "- 60 à 95 mots, sans titre, sans liste à puces, sans émoji.\n"
+        "- Une seule phrase d'intro courte et neutre sur le point commun de stack/métier (sans compter leurs projets/employés, sans citer leurs clients, sans commenter leur organisation), puis qui il est et ce qu'il propose.\n"
         f"{tz_note}"
         "- N'invente ni client, ni chiffre, ni prix, ni délai.\n"
         "- Termine par UNE seule question simple.\n"
@@ -572,7 +573,7 @@ def _ai_agency_message(client: Any, prospect: dict[str, Any], lang: str, signatu
         f"Titre de sa page d'accueil : {(prospect.get('audit') or {}).get('title') or 'inconnu'}\n\n"
         "Ce que je propose : renfort senior en marque blanche, WordPress et WooCommerce d'abord, mais aussi PHP, "
         "JavaScript, SEO technique, sécurité et performance ; thème ou extension sur mesure, site à réparer, à sécuriser ou à accélérer.\n"
-        f"Qui je suis (pour le ton, ne pas recopier) : {(profile or 'développeur web senior indépendant')[:300]}"
+        f"Qui je suis (pour le ton, ne pas recopier) : {(profile or 'développeur web senior indépendant')[:3000]}"
     )
     text = client.chat(system, user, max_tokens=500, timeout=120) or ""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip().strip('"').strip()
