@@ -81,5 +81,22 @@ class OfferLinkTest(unittest.TestCase):
         self.assertEqual(self.link(msg, "alerte@example-missions.fr"), "https://www.example-missions.fr/missions/refonte-wordpress-42")
 
 
+class BodyTextTest(unittest.TestCase):
+    def test_blank_text_part_falls_back_to_html_without_styles(self):
+        msg = EmailMessage()
+        msg.set_content("\r\n")
+        msg.add_alternative(
+            "<html><head><title>POSTULACION EXITOSA</title><style>body {margin:0px; color:#777777;}</style></head>"
+            "<body><!--[if mso]><style>.x {width:100%;}</style><![endif]-->"
+            "<script>var a = {b: 1};</script>"
+            "<p>Tu postulación a Desarrollador Web Full Stack fue enviada correctamente.</p></body></html>",
+            subtype="html",
+        )
+        body = _extract_body(msg, "info@example-trabajos.cl")[0]
+        self.assertIn("Desarrollador Web Full Stack", body)
+        for noise in ("margin", "width", "var a", "POSTULACION"):
+            self.assertNotIn(noise, body)
+
+
 if __name__ == "__main__":
     unittest.main()

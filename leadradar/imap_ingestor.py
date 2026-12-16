@@ -19,6 +19,8 @@ from .heuristics import score_lead_heuristic
 log = logging.getLogger("leadradar.imap")
 
 URL_RE = re.compile(r"https?://[^\s<>\"')\]}]+", re.I)
+# En-tête, styles, scripts et commentaires (dont les blocs conditionnels Outlook) : clean_html les garderait comme texte.
+HTML_NOISE_RE = re.compile(r"<!--.*?-->|<(head|style|script)\b[^>]*>.*?</\1\s*>", re.I | re.S)
 
 # Hôtes d'espaces de noms (DOCTYPE, xmlns, microdonnées) : présents dans le source HTML, jamais des liens d'offre.
 NAMESPACE_HOSTS = (
@@ -260,6 +262,8 @@ def _extract_body(msg: email.message.Message, sender_email: str = "") -> tuple[s
                 continue
             charset = part.get_content_charset() or "utf-8"
             decoded = payload.decode(charset, errors="replace")
+            if not decoded.strip():  # Chiletrabajos envoie une partie texte vide à côté du HTML
+                continue
             if ctype == "text/plain" and not text_plain:
                 text_plain = decoded
             elif ctype == "text/html" and not text_html:
@@ -274,7 +278,7 @@ def _extract_body(msg: email.message.Message, sender_email: str = "") -> tuple[s
             text_plain = decoded
 
     best_url = _best_link(text_html, text_plain, sender_email)
-    body = clean_html(text_plain or text_html, limit=2500)
+    body = clean_html(text_plain or HTML_NOISE_RE.sub(" ", text_html), limit=2500)
     return body, best_url
 
 
