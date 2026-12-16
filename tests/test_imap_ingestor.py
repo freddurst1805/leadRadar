@@ -35,26 +35,26 @@ class OfferLinkTest(unittest.TestCase):
             '<a href="https://www.example-freelas.com.br/email/view?token=abc&amp;email=someone%40example.com">Ver no navegador</a>'
             '<a href="https://www.example-freelas.com.br/email/cancel-subscription?token=abc">Cancelar</a>'
             '<a href="https://www.example-freelas.com.br/"><img src="https://cdn.example.com/logo.png"></a>'
-            '<a href="https://www.example-freelas.com.br/project/site-wordpress-com-seo-805359">Site WordPress com SEO</a>'
+            '<a href="https://www.example-freelas.com.br/project/site-wordpress-com-seo-100001">Site WordPress com SEO</a>'
             '<a href="https://www.example-freelas.com.br/permissions">Configurações</a>'
             '<a href="https://www.facebook.com/examplefreelas"></a>'
         )
-        self.assertEqual(self.link(msg), "https://www.example-freelas.com.br/project/site-wordpress-com-seo-805359")
+        self.assertEqual(self.link(msg), "https://www.example-freelas.com.br/project/site-wordpress-com-seo-100001")
 
     def test_offer_address_shown_as_link_text(self):
         msg = html_mail(
-            '<a href="https://www.example-trabajos.cl/su.php?h=b3583365">https://www.example-trabajos.cl/trabajo/3945520</a>'
+            '<a href="https://www.example-trabajos.cl/su.php?h=0a1b2c3d">https://www.example-trabajos.cl/trabajo/1000002</a>'
             '<a href="https://www.example-trabajos.cl/myjobs/editar-curriculum">aquí</a>'
         )
-        self.assertEqual(self.link(msg, "info@example-trabajos.cl"), "https://www.example-trabajos.cl/trabajo/3945520")
+        self.assertEqual(self.link(msg, "info@example-trabajos.cl"), "https://www.example-trabajos.cl/trabajo/1000002")
 
     def test_linkedin_job_link_loses_tracking_and_login_tokens(self):
         msg = html_mail(
             '<a href="https://www.linkedin.com/comm/feed/?lipi=urn%3Ali">Accueil</a>'
-            '<a href="https://www.linkedin.com/comm/jobs/view/4493830538/?trackingId=x%3D%3D&amp;refId=y&amp;'
+            '<a href="https://www.linkedin.com/comm/jobs/view/1234567890/?trackingId=x%3D%3D&amp;refId=y&amp;'
             'lipi=urn%3Ali%3Apage&amp;midToken=AQH&amp;midSig=0x&amp;trk=eml">WordPress Senior Developer</a>'
         )
-        self.assertEqual(self.link(msg, "jobs-noreply@linkedin.com"), "https://www.linkedin.com/jobs/view/4493830538/")
+        self.assertEqual(self.link(msg, "jobs-noreply@linkedin.com"), "https://www.linkedin.com/jobs/view/1234567890/")
 
     def test_redirect_wrapper_is_unwrapped(self):
         msg = html_mail(
