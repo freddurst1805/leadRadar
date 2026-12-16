@@ -288,7 +288,7 @@ class OpenAICompatClient:
             ],
         }
         if json_schema is not None:
-            body["chat_template_kwargs"] = {"enable_thinking": False}
+            body["chat_template_kwargs"] = {"enable_thinking": False, "reasoning_effort": "off"}
             body["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "lead_qualification", "schema": json_schema},
@@ -296,12 +296,17 @@ class OpenAICompatClient:
         try:
             res = self._request(self.url + "/chat/completions", body, timeout=timeout)
         except urllib.error.HTTPError as e:
-            if e.code != 400 or json_schema is None:
+            if e.code not in (400, 500) or json_schema is None:
                 raise LLMUnavailable(f"Erreur HTTP {e.code} sur le serveur IA") from e
-            # Repli sans response_format / chat_template_kwargs pour serveurs qui ne les supportent pas
-            body.pop("response_format", None)
+            # Repli sans chat_template_kwargs (ex. conflit Jinja Qwen4 si Ajean tourne en xhigh) puis sans response_format
             body.pop("chat_template_kwargs", None)
-            res = self._request(self.url + "/chat/completions", body, timeout=timeout)
+            try:
+                res = self._request(self.url + "/chat/completions", body, timeout=timeout)
+            except urllib.error.HTTPError as e2:
+                if e2.code != 400:
+                    raise LLMUnavailable(f"Erreur HTTP {e2.code} sur le serveur IA") from e2
+                body.pop("response_format", None)
+                res = self._request(self.url + "/chat/completions", body, timeout=timeout)
         except OSError as e:
             raise LLMUnavailable(f"Serveur IA injoignable ({e})") from e
 
@@ -390,7 +395,7 @@ class LeadAnalyzer:
             raise LLMUnavailable("Preset Ajean/llama-server introuvable pour le démarrage automatique")
 
         # Vérification stricte VRAM & RAM pour ne pas faire planter la machine
-        min_vram = int(ai.get("min_free_vram_mb", 19000))
+        min_vram = int(ai.get("min_free_vram_mb", 20500))
         min_ram = int(ai.get("min_free_ram_mb", 6000))
         vram = gpu_free_mb()
         if vram is not None and vram < min_vram:

@@ -1723,7 +1723,7 @@ DEFAULT_CONFIG = {
         "engine_ctx": 8192,
         "engine_extra_args": ["--spec-type", "draft-mtp", "--cache-ram", "0"],
         "temperature": 0.1,
-        "min_free_vram_mb": 19000,
+        "min_free_vram_mb": 20500,
         "min_free_ram_mb": 6000,
         "batch_size": 6,
         "threshold": 7,
