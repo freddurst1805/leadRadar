@@ -1,8 +1,9 @@
-"""Choix du lien d'une alerte e-mail. Lancer depuis la racine : python -m unittest discover -s tests"""
+"""Lecture des alertes e-mail (lien, texte, titre). Lancer depuis la racine : python -m unittest discover -s tests"""
+import email
 import unittest
 from email.message import EmailMessage
 
-from leadradar.imap_ingestor import _extract_body
+from leadradar.imap_ingestor import _decode_header, _extract_body
 
 XHTML_HEAD = (
     '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" '
@@ -96,6 +97,25 @@ class BodyTextTest(unittest.TestCase):
         self.assertIn("Desarrollador Web Full Stack", body)
         for noise in ("margin", "width", "var a", "POSTULACION"):
             self.assertNotIn(noise, body)
+
+
+class Cp1252Test(unittest.TestCase):
+    def test_subject_with_c1_dash_written_in_utf8(self):
+        raw = "(Desarrollador Web Full Stack =?UTF-8?q?=C2=96_Por_proyecto=2C_remoto=29?="
+        self.assertEqual(_decode_header(raw), "(Desarrollador Web Full Stack – Por proyecto, remoto)")
+
+    def test_subject_keeps_single_spaces_and_one_line(self):
+        raw = "=?UTF-8?B?TsOjbw==?= se preocupe: o\r\n =?UTF-8?B?cHLDs3hpbW8=?= projeto =?UTF-8?Q?=C3=A9_seu?="
+        self.assertEqual(_decode_header(raw), "Não se preocupe: o próximo projeto é seu")
+
+    def test_latin1_body_with_cp1252_punctuation(self):
+        raw = (
+            b"From: info@example-trabajos.cl\r\nSubject: Trabajo\r\n"
+            b'Content-Type: text/html; charset="iso-8859-1"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n'
+            b"<p>Desarrollador \x97 remoto, l\x92\xe9quipe \x93web\x94</p>"
+        )
+        body = _extract_body(email.message_from_bytes(raw), "info@example-trabajos.cl")[0]
+        self.assertEqual(body, "Desarrollador — remoto, l’équipe “web”")
 
 
 if __name__ == "__main__":

@@ -235,16 +235,36 @@ PLATFORM_LABELS = {
 }
 
 
+C1_CONTROL_RE = re.compile("[\x80-\x9f]")
+
+
+def _fix_c1(text: str) -> str:
+    """Les caractères de contrôle U+0080–U+009F sont en fait des tirets, apostrophes et guillemets Windows-1252
+    mal décodés : texte annoncé en ISO-8859-1, ou U+0097 écrit tel quel en UTF-8 (Chiletrabajos)."""
+
+    def to_cp1252(m: re.Match[str]) -> str:
+        try:
+            return m.group().encode("latin-1").decode("cp1252")
+        except UnicodeDecodeError:  # 0x81, 0x8D, 0x8F, 0x90, 0x9D : aucun caractère, on les retire
+            return ""
+
+    return C1_CONTROL_RE.sub(to_cp1252, text)
+
+
 def _decode_header(val: str | None) -> str:
     if not val:
         return ""
-    parts = []
+    # Même règle d'espacement que email.header.make_header (qui, lui, échoue sur un jeu de caractères inconnu) :
+    # les morceaux gardent leurs espaces, et un espace est remis au passage texte brut ↔ mot encodé, perdu au repli de ligne.
+    text, prev_encoded = "", None
     for chunk, enc in email.header.decode_header(val):
-        if isinstance(chunk, bytes):
-            parts.append(chunk.decode(enc or "utf-8", errors="replace"))
-        else:
-            parts.append(chunk)
-    return " ".join(parts).strip()
+        piece = chunk.decode(enc or "utf-8", errors="replace") if isinstance(chunk, bytes) else chunk
+        encoded = enc not in (None, "us-ascii")
+        if text and piece and encoded != prev_encoded and not text[-1].isspace() and not piece[0].isspace():
+            text += " "
+        text += piece
+        prev_encoded = encoded
+    return _fix_c1(re.sub(r"[ \t\r\n]+", " ", text).strip())
 
 
 def _extract_body(msg: email.message.Message, sender_email: str = "") -> tuple[str, str]:
@@ -261,7 +281,7 @@ def _extract_body(msg: email.message.Message, sender_email: str = "") -> tuple[s
             if not payload:
                 continue
             charset = part.get_content_charset() or "utf-8"
-            decoded = payload.decode(charset, errors="replace")
+            decoded = _fix_c1(payload.decode(charset, errors="replace"))
             if not decoded.strip():  # Chiletrabajos envoie une partie texte vide à côté du HTML
                 continue
             if ctype == "text/plain" and not text_plain:
@@ -271,7 +291,7 @@ def _extract_body(msg: email.message.Message, sender_email: str = "") -> tuple[s
     else:
         payload = msg.get_payload(decode=True) or b""
         charset = msg.get_content_charset() or "utf-8"
-        decoded = payload.decode(charset, errors="replace")
+        decoded = _fix_c1(payload.decode(charset, errors="replace"))
         if msg.get_content_type() == "text/html":
             text_html = decoded
         else:
