@@ -202,10 +202,19 @@ AGENCY_HOOKS: dict[str, dict[str, str]] = {
 }
 
 
+SHOP_PLATFORMS = ("shopify", "prestashop", "magento")
+
+
 def agency_hook_key(prospect: dict[str, Any]) -> str:
     """Quelle phrase d'accroche : seulement ce que le site de l'agence montre vraiment."""
-    info = (prospect.get("audit") or {}).get("agency") or prospect.get("agency") or {}
+    audit = prospect.get("audit") or {}
+    info = audit.get("agency") or prospect.get("agency") or {}
     specialties = set(info.get("specialties") or [])
+    # Une agence qui se présente comme spécialiste Shopify, PrestaShop ou Magento ne cite souvent WordPress que pour
+    # s'en démarquer (« passer de WooCommerce à Shopify ») : on lui parle de boutiques en ligne.
+    headline = f"{audit.get('title') or ''} {audit.get('description') or ''}".lower()
+    if any(p in headline for p in SHOP_PLATFORMS) and not any(p in headline for p in ("wordpress", "woocommerce")):
+        return "shop"
     if "WordPress" in specialties or "WooCommerce" in specialties:
         return "wp_text"
     if info.get("own_cms") == "WordPress":
