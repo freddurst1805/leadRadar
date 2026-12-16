@@ -1,0 +1,85 @@
+"""Choix du lien d'une alerte e-mail. Lancer depuis la racine : python -m unittest discover -s tests"""
+import unittest
+from email.message import EmailMessage
+
+from leadradar.imap_ingestor import _extract_body
+
+XHTML_HEAD = (
+    '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" '
+    '"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">'
+    '<html xmlns="http://www.w3.org/1999/xhtml"><head>'
+    '<link href="https://fonts.googleapis.com/css?family=Roboto" rel="stylesheet"></head><body>'
+    '<div itemscope itemtype="http://schema.org/EmailMessage"></div>'
+)
+
+
+def html_mail(body_html: str, plain: str = "") -> EmailMessage:
+    msg = EmailMessage()
+    msg["From"] = "Alertas <no-reply@example-freelas.com.br>"
+    msg["Subject"] = "Novo Projeto"
+    if plain:
+        msg.set_content(plain)
+        msg.add_alternative(XHTML_HEAD + body_html + "</body></html>", subtype="html")
+    else:
+        msg.set_content(XHTML_HEAD + body_html + "</body></html>", subtype="html")
+    return msg
+
+
+class OfferLinkTest(unittest.TestCase):
+    def link(self, msg: EmailMessage, sender: str = "no-reply@example-freelas.com.br") -> str:
+        return _extract_body(msg, sender)[1]
+
+    def test_offer_link_wins_over_doctype_and_account_links(self):
+        msg = html_mail(
+            '<a href="https://www.example-freelas.com.br/email/view?token=abc&amp;email=someone%40example.com">Ver no navegador</a>'
+            '<a href="https://www.example-freelas.com.br/email/cancel-subscription?token=abc">Cancelar</a>'
+            '<a href="https://www.example-freelas.com.br/"><img src="https://cdn.example.com/logo.png"></a>'
+            '<a href="https://www.example-freelas.com.br/project/site-wordpress-com-seo-805359">Site WordPress com SEO</a>'
+            '<a href="https://www.example-freelas.com.br/permissions">Configurações</a>'
+            '<a href="https://www.facebook.com/examplefreelas"></a>'
+        )
+        self.assertEqual(self.link(msg), "https://www.example-freelas.com.br/project/site-wordpress-com-seo-805359")
+
+    def test_offer_address_shown_as_link_text(self):
+        msg = html_mail(
+            '<a href="https://www.example-trabajos.cl/su.php?h=b3583365">https://www.example-trabajos.cl/trabajo/3945520</a>'
+            '<a href="https://www.example-trabajos.cl/myjobs/editar-curriculum">aquí</a>'
+        )
+        self.assertEqual(self.link(msg, "info@example-trabajos.cl"), "https://www.example-trabajos.cl/trabajo/3945520")
+
+    def test_linkedin_job_link_loses_tracking_and_login_tokens(self):
+        msg = html_mail(
+            '<a href="https://www.linkedin.com/comm/feed/?lipi=urn%3Ali">Accueil</a>'
+            '<a href="https://www.linkedin.com/comm/jobs/view/4493830538/?trackingId=x%3D%3D&amp;refId=y&amp;'
+            'lipi=urn%3Ali%3Apage&amp;midToken=AQH&amp;midSig=0x&amp;trk=eml">WordPress Senior Developer</a>'
+        )
+        self.assertEqual(self.link(msg, "jobs-noreply@linkedin.com"), "https://www.linkedin.com/jobs/view/4493830538/")
+
+    def test_redirect_wrapper_is_unwrapped(self):
+        msg = html_mail(
+            '<a href="https://abc.r.us-east-1.awstrack.me/L0/https:%2F%2Fwww.example-board.com%2F/1/0100-x/sig=">Logo</a>'
+            '<a href="https://abc.r.us-east-1.awstrack.me/L0/https:%2F%2Fwww.example-board.com%2Fjobs%2F'
+            'full-stack-engineer-remote/1/0100-x/sig=">Full-Stack Engineer</a>'
+        )
+        self.assertEqual(
+            self.link(msg, "no-reply@example-board.com"), "https://www.example-board.com/jobs/full-stack-engineer-remote"
+        )
+
+    def test_no_usable_link_gives_empty_url(self):
+        msg = html_mail(
+            '<a href="https://www.example-freelas.com.br/privacidade">Política de privacidade</a>'
+            '<a href="https://www.example-freelas.com.br/termos">Termos</a>'
+        )
+        self.assertEqual(self.link(msg), "")
+
+    def test_plain_text_mail_keeps_its_offer_link(self):
+        msg = EmailMessage()
+        msg.set_content(
+            "Nouvelle mission : refonte WordPress\nhttps://www.example-missions.fr/missions/refonte-wordpress-42\n"
+            "Se désinscrire : https://www.example-missions.fr/unsubscribe?u=1"
+        )
+        self.assertEqual(self.link(msg, "alerte@example-missions.fr"), "https://www.example-missions.fr/missions/refonte-wordpress-42")
+
+
+if __name__ == "__main__":
+    unittest.main()

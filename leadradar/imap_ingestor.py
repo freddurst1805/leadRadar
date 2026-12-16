@@ -8,7 +8,9 @@ import imaplib
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from typing import Any
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from .collectors import clean_html, parse_dt_iso
 from .db import LeadDB, make_lead_id
@@ -17,6 +19,156 @@ from .heuristics import score_lead_heuristic
 log = logging.getLogger("leadradar.imap")
 
 URL_RE = re.compile(r"https?://[^\s<>\"')\]}]+", re.I)
+
+# Hôtes d'espaces de noms (DOCTYPE, xmlns, microdonnées) : présents dans le source HTML, jamais des liens d'offre.
+NAMESPACE_HOSTS = (
+    "w3.org", "schema.org", "purl.org", "xmlns.com", "ogp.me",
+    "schemas.microsoft.com", "schemas.openxmlformats.org", "schemas.xmlsoap.org",
+)
+SKIP_URL_PARTS = ("unsubscribe", "optout", "opt-out", "emailunsub", "cancel-subscription", "tracking", "fonts.googleapis", "fonts.gstatic")
+ASSET_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".css", ".js")
+# Paramètres de suivi retirés du lien gardé (dont les jetons de connexion automatique de LinkedIn).
+TRACKING_PARAM_RE = re.compile(r"^(utm_\w+|trackingid|refid|lipi|midtoken|midsig|trk\w*|eid|otptoken|mc_[ce]id|fbclid|gclid|_hs\w+)$", re.I)
+# Lien vers une offre précise : /project/…, /job/…, /jobs/view/…, /trabajo/…, /offre/…, /consultation/…, viewjob?jk=…
+OFFER_PATH_RE = re.compile(
+    r"/(projects?|projetos?|projets?|jobs?|emplois?|offres?|offers?|ofertas?|empleos?|trabajos?|vagas?|missions?|gigs?|"
+    r"tenders?|avis|consultations?|annonces?|appels?-(?:d-?)?offres?|opportunit(?:y|ies|e|es)|postings?)(?:[-_][^/?#]*)?/[^/?#]+"
+    r"|/(viewjob|rc/clk|pagead/clk)\b",
+    re.I,
+)
+SEARCH_PATH_RE = re.compile(r"/(search|recherche|busca|buscar|results|resultados|alerts?)\b", re.I)
+# Pages de compte, réglages, mentions légales, réseau, « voir dans le navigateur » : jamais l'offre.
+NAV_PATH_RE = re.compile(
+    r"/(email/view|webversion|view-?in-?browser|permissions|preferences|mypreferences|settings|notifications|privac|"
+    r"confidentialit|terms|termos|terminos|cgu|legal|cookies|help|aide|ajuda|ayuda|support|faq|login|signin|sign-in|"
+    r"logout|password|account|compte|conta|me/|profile|perfil|in/|mynetwork|messaging|feed|company/|myjobs|blog|quizzes)",
+    re.I,
+)
+# Redirections de suivi opaques (SendGrid, Brevo, Amazon SES, Customer.io…) : la cible n'est pas lisible.
+TRACKER_RE = re.compile(r"(sendgrid|sendibt|awstrack|customeriomail|list-manage|mandrillapp|hubspotlinks|/ls/click|/wf/click|/tr/cl/)", re.I)
+NAV_TEXT_RE = re.compile(
+    r"(unsubscribe|d[ée]sinscri|d[ée]sabonn|cancelar|privac|confidentialit|terms|termos|t[ée]rminos|conditions|"
+    r"pol[ií]tic|help|aide|ajuda|ayuda|support|preferen|settings|param[eè]tres|configura|notifica|navegador|browser)",
+    re.I,
+)
+
+
+class _AnchorParser(HTMLParser):
+    """Relève les (href, texte) de chaque balise <a> du HTML."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.links: list[list[str]] = []
+        self._open: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self._open = [(dict(attrs).get("href") or "").strip(), ""]
+            self.links.append(self._open)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a":
+            self._open = None
+
+    def handle_data(self, data: str) -> None:
+        if self._open is not None:
+            self._open[1] += data
+
+
+def _site(host: str) -> str:
+    """Domaine enregistrable approximatif : jobs.linkedin.com → linkedin.com, www.99freelas.com.br → 99freelas.com.br."""
+    labels = host.lower().split(":")[0].strip(".").split(".")
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in ("com", "co", "net", "org", "gov", "gob", "edu", "ac"):
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def _clean_url(url: str) -> str:
+    """Retire les paramètres de suivi et le préfixe /comm/ des liens LinkedIn envoyés par e-mail."""
+    parts = urlsplit(url)
+    pairs = parts.query.split("&") if parts.query else []
+    kept = [p for p in pairs if p and not TRACKING_PARAM_RE.match(unquote(p.split("=", 1)[0]))]
+    path = parts.path
+    if _site(parts.netloc) == "linkedin.com" and path.startswith("/comm/"):
+        path = path[len("/comm"):]
+    if len(kept) == len(pairs) and path == parts.path:
+        return url
+    return urlunsplit((parts.scheme, parts.netloc, path, "&".join(kept), parts.fragment))
+
+
+def _embedded_urls(url: str) -> list[str]:
+    """Cible lisible d'une redirection : ?url=https://… ou /L0/https:%2F%2F… (Amazon SES)."""
+    parts = urlsplit(url)
+    found = []
+    for pair in parts.query.split("&"):
+        val = unquote(pair.split("=", 1)[1]) if "=" in pair else ""
+        if re.match(r"https?://", val, re.I):
+            found.append(val)
+    m = re.search(r"/(https?(?::|%3A)%2F%2F[^/]+)", parts.path, re.I)
+    if m:
+        found.append(unquote(m.group(1)))
+    return found
+
+
+def _link_rank(url: str, text: str, sender_site: str) -> int:
+    """4 : offre sur le site de l'expéditeur, 3 : offre ailleurs, 2 : autre page du site de l'expéditeur,
+    1 : redirection de suivi au texte parlant, 0 : à écarter."""
+    parts = urlsplit(url)
+    host = parts.netloc.lower().split(":")[0]
+    if parts.scheme.lower() not in ("http", "https") or not host:
+        return 0
+    if any(host == d or host.endswith("." + d) for d in NAMESPACE_HOSTS):
+        return 0
+    low = url.lower()
+    if any(skip in low for skip in SKIP_URL_PARTS) or parts.path.lower().endswith(ASSET_EXTENSIONS):
+        return 0
+    same_site = bool(sender_site) and _site(host) == sender_site
+    if OFFER_PATH_RE.search(parts.path + ("?" + parts.query if parts.query else "")) and not SEARCH_PATH_RE.search(parts.path):
+        return 4 if same_site else 3
+    if NAV_PATH_RE.search(parts.path + "/"):
+        return 0
+    opaque = bool(TRACKER_RE.search(host + parts.path)) or any(len(seg) >= 60 for seg in parts.path.split("/"))
+    if same_site and not opaque:
+        return 2
+    label = re.sub(r"\s+", " ", text).strip()
+    if len(label) >= 3 and not NAV_TEXT_RE.search(label):
+        return 1
+    return 0
+
+
+def _pick_link(links: list[tuple[str, str]], sender_site: str) -> str:
+    """Meilleur lien selon _link_rank ; à rang égal, le premier du message."""
+    best_url, best_rank = "", 0
+    for href, label in links:
+        try:
+            for candidate in [href, *_embedded_urls(href)]:
+                url = _clean_url(candidate)
+                rank = _link_rank(url, label, sender_site)
+                if rank > best_rank:
+                    best_url, best_rank = url, rank
+        except ValueError:  # URL malformée (ex. crochets IPv6 invalides)
+            continue
+    return best_url
+
+
+def _best_link(text_html: str, text_plain: str, sender_email: str = "") -> str:
+    """Lien de l'offre : pris dans les <a href> du HTML (jamais dans le DOCTYPE ou les xmlns), sinon dans le texte brut."""
+    sender_site = _site(sender_email.rsplit("@", 1)[-1]) if "@" in sender_email else ""
+    anchors: list[tuple[str, str]] = []
+    if text_html:
+        parser = _AnchorParser()
+        try:
+            parser.feed(text_html)
+            parser.close()
+        except Exception:
+            pass
+        for href, label in parser.links:
+            anchors.append((href, label))
+            # Chiletrabajos affiche l'adresse de l'offre comme texte d'un lien court (su.php?h=…)
+            shown = label.strip()
+            if URL_RE.fullmatch(shown):
+                anchors.append((shown, label))
+    return _pick_link(anchors, sender_site) or _pick_link([(u, "") for u in URL_RE.findall(text_plain or "")], sender_site)
 
 # E-mails de compte et de marketing des plateformes (bienvenue, candidature envoyée, relances,
 # conseils, résumés) : ce ne sont pas des missions. Complété par imap.exclude_subject_regex.
@@ -93,7 +245,7 @@ def _decode_header(val: str | None) -> str:
     return " ".join(parts).strip()
 
 
-def _extract_body(msg: email.message.Message) -> tuple[str, str]:
+def _extract_body(msg: email.message.Message, sender_email: str = "") -> tuple[str, str]:
     """Retourne (texte_nettoyé, url_principale_trouvée)."""
     text_plain = ""
     text_html = ""
@@ -121,12 +273,7 @@ def _extract_body(msg: email.message.Message) -> tuple[str, str]:
         else:
             text_plain = decoded
 
-    raw_for_urls = text_html or text_plain
-    urls = [
-        u for u in URL_RE.findall(raw_for_urls)
-        if not any(skip in u.lower() for skip in ("unsubscribe", "optout", "tracking", ".png", ".jpg", ".gif", ".svg", "fonts.googleapis"))
-    ]
-    best_url = urls[0] if urls else ""
+    best_url = _best_link(text_html, text_plain, sender_email)
     body = clean_html(text_plain or text_html, limit=2500)
     return body, best_url
 
@@ -234,7 +381,7 @@ def fetch_imap_alerts(imap_cfg: dict[str, Any], db: LeadDB) -> dict[str, Any]:
             if NOISE_SUBJECT_RE.search(flat_subject) or (extra_noise and extra_noise.search(flat_subject)):
                 continue
             message_id = (msg.get("Message-ID") or f"{sender_email}-{subject}-{mid.decode()}").strip()
-            body, best_url = _extract_body(msg)
+            body, best_url = _extract_body(msg, sender_email)
             published_at = parse_dt_iso(msg.get("Date"))
 
             scored = score_lead_heuristic(
