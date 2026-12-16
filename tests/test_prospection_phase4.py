@@ -245,3 +245,43 @@ class AgencyRoutingAndPromptTest(unittest.TestCase):
         )
         c = audit.extract_contacts(html, "https://www.holographisme.com/contact")
         self.assertEqual(c["emails"], ["hello@holographisme.com", "info@partenaire-externe.ch"])
+
+
+class ScopeAndMetaTest(unittest.TestCase):
+    def test_meta_exposes_is_agency_and_reuses_analyzer_cache(self):
+        fake_analyzer = mock.Mock()
+        fake_analyzer._is_live_ready_cached.return_value = True
+        with tempfile.TemporaryDirectory() as td:
+            svc = ProspectionService(
+                get_cfg=lambda: {"ai": {"enabled": True, "url": "http://127.0.0.1:8081/v1"}},
+                db_path=Path(td) / "p.db",
+                analyzer=fake_analyzer,
+            )
+            try:
+                with mock.patch.object(svc, "_ai_client", side_effect=AssertionError("should use analyzer cache")):
+                    code, meta = svc.handle("GET", "/api/prospection/meta", {}, {})
+                self.assertEqual(code, 200)
+                self.assertTrue(meta["ai_available"])
+                fake_analyzer._is_live_ready_cached.assert_called_once()
+                by_id = {p["id"]: p for p in meta["naf_presets"]}
+                self.assertTrue(by_id["agences"]["is_agency"])
+                self.assertFalse(by_id["ecommerce"]["is_agency"])
+            finally:
+                svc.stop()
+
+    def test_start_urls_and_csv_tag_agency_playbook(self):
+        with tempfile.TemporaryDirectory() as td:
+            svc = ProspectionService(db_path=Path(td) / "p.db")
+            try:
+                with mock.patch.object(svc, "_start", side_effect=lambda label, work, **kw: (work(), True)[1]):
+                    with mock.patch.object(svc, "_audit_many", return_value=(1, 0)):
+                        svc.start_urls("Agence Alpha ; alpha.example.com", label="Liste agences", playbook_id="agences-web")
+                        svc.start_csv("nom;site\nStudio Beta;beta.example.com", label="CSV agences", run_audit=False, playbook_id="agences-web")
+                ag_rows = svc.store.list(scope="agencies")
+                site_rows = svc.store.list(scope="sites")
+                self.assertEqual({r["name"] for r in ag_rows}, {"Agence Alpha", "Studio Beta"})
+                self.assertEqual(site_rows, [])
+                self.assertTrue(all(r["playbook_id"] == "agences-web" for r in ag_rows))
+                self.assertEqual({s["label"] for s in svc.list_searches(scope="agencies")}, {"Liste agences", "CSV agences"})
+            finally:
+                svc.stop()

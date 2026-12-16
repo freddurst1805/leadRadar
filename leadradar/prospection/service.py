@@ -405,12 +405,16 @@ class ProspectionService:
         )
         return summary
 
-    def start_urls(self, text: str, lang: str = "fr", label: str = "", locale: str = "", country: str = "") -> bool:
+    def start_urls(self, text: str, lang: str = "fr", label: str = "", locale: str = "", country: str = "", playbook_id: str = "") -> bool:
         items = finder.parse_pasted(text)
         if not items:
             raise ValueError("Aucune adresse de site reconnue. Colle une adresse par ligne.")
         lang, locale = messages.resolve_locale(lang, locale)
         campaign = (label or "").strip()[:80] or "Liste collée"
+        pb = (playbook_id or "").strip()[:48]
+        if pb:
+            for it in items:
+                it["playbook_id"] = pb
 
         def work() -> str:
             ids, new_count = self.store.add_candidates(
@@ -423,9 +427,9 @@ class ProspectionService:
             summary = (
                 f"{len(items[:MAX_PER_RUN])} adresse(s), dont {new_count} nouvelle(s){add_note}. "
                 f"{audited} site(s) diagnostiqué(s), {serious} avec un défaut sérieux.{stopped}"
-                f"{self._maybe_enqueue_auto_qualify(campaign, new_count)}"
+                f"{self._maybe_enqueue_auto_qualify(campaign, new_count, playbook_id=pb)}"
             )
-            self.store.record_search(campaign, kind="urls", lang=lang, summary=summary)
+            self.store.record_search(campaign, kind="urls", trade_id=pb, lang=lang, summary=summary)
             return summary
 
         return self._start(campaign, work, kind="urls")
@@ -439,6 +443,7 @@ class ProspectionService:
         country: str = "",
         label: str = "",
         run_audit: bool = True,
+        playbook_id: str = "",
     ) -> bool:
         items, skipped = finder.parse_csv(text)
         if not items:
@@ -446,6 +451,10 @@ class ProspectionService:
         lang, locale = messages.resolve_locale(lang, locale)
         campaign = (label or "").strip()[:80] or "Import CSV"
         kept = items[:MAX_CSV_ROWS]
+        pb = (playbook_id or "").strip()[:48]
+        if pb:
+            for it in kept:
+                it["playbook_id"] = pb
 
         def work() -> str:
             ids, new_count = self.store.add_candidates(
@@ -462,9 +471,9 @@ class ProspectionService:
                 ok_n, bad_n = self._verify_emails_many(ids)
                 tail = f"E-mails vérifiés (MX) : {ok_n} valide(s), {bad_n} invalide(s)." if (ok_n or bad_n) else "Importé sans diagnostic."
             stopped = " Arrêté avant la fin." if self._cancel.is_set() else ""
-            auto_note = self._maybe_enqueue_auto_qualify(campaign, new_count) if run_audit else ""
+            auto_note = self._maybe_enqueue_auto_qualify(campaign, new_count, playbook_id=pb) if run_audit else ""
             summary = f"CSV « {campaign} » : {len(kept)} ligne(s){cut}, {new_count} nouveau(x){add_note}{skip_note}. {tail}{stopped}{auto_note}"
-            self.store.record_search(campaign, kind="csv", lang=lang, summary=summary)
+            self.store.record_search(campaign, kind="csv", trade_id=pb, lang=lang, summary=summary)
             return summary
 
         return self._start(f"Import CSV · {campaign}", work, kind="csv")
@@ -968,10 +977,11 @@ class ProspectionService:
     def list_searches(self, *, scope: str = "") -> list[dict[str, Any]]:
         """Recherches enregistrées, de la plus récente à la plus ancienne, avec leurs compteurs."""
         # Les recherches faites avant l'ajout de l'historique n'ont pas de fiche : on la reconstitue depuis leur nom.
-        known = {s["label"] for s in self.store.list_searches()}
+        rows = self.store.list_searches()
+        known = {s["label"] for s in rows}
         by_label = {t["label"]: t["id"] for t in finder.TRADES}
-        for camp in self.store.counts()["campaigns"]:
-            label = camp["campaign"]
+        added = False
+        for label in self.store.campaign_names():
             if not label or label in known:
                 continue
             trade_label, sep, place = label.partition(" · ")
@@ -979,7 +989,10 @@ class ProspectionService:
                 self.store.record_search(label, kind="place", trade_id=by_label[trade_label], place=place, count_run=False)
             else:
                 self.store.record_search(label, kind="urls", count_run=False)
-        return self.store.list_searches(scope=scope)
+            added = True
+        if added:
+            return self.store.list_searches(scope=scope)
+        return [r for r in rows if not scope or r.get("scope") == scope]
 
     def run_search(self, search_id: str) -> bool:
         """Relance une recherche enregistrée : nouveaux commerces ajoutés, anciens diagnostiqués à nouveau."""
@@ -1015,6 +1028,11 @@ class ProspectionService:
 
     def ai_available(self) -> bool:
         try:
+            ai = (self.get_cfg() or {}).get("ai") or {}
+            if not ai.get("enabled", True) or not ai.get("url"):
+                return False
+            if self.analyzer is not None and hasattr(self.analyzer, "_is_live_ready_cached"):
+                return bool(self.analyzer._is_live_ready_cached(ai))
             return self._ai_client() is not None
         except Exception:
             return False
@@ -1265,7 +1283,10 @@ class ProspectionService:
                         "langs": list(messages.LANGS),
                         "locales": list(messages.LOCALE_OPTIONS),
                         "playbooks": self.store.list_playbooks(),
-                        "naf_presets": [{"id": p["id"], "label": p["label"], "codes": p["codes"], "playbook": p["playbook"]} for p in agencies.NAF_PRESETS],
+                        "naf_presets": [
+                            {"id": p["id"], "label": p["label"], "codes": p["codes"], "playbook": p["playbook"], "is_agency": bool(p["is_agency"])}
+                            for p in agencies.NAF_PRESETS
+                        ],
                         "signal_meta": playbooks.SIGNAL_META,
                         "suppression_reasons": list(SUPPRESSION_REASONS),
                         "settings": self.store.get_settings(),
@@ -1371,6 +1392,7 @@ class ProspectionService:
                     started = self.start_urls(
                         str(body.get("text") or ""), str(body.get("lang") or "fr"), str(body.get("label") or ""),
                         locale=str(body.get("locale") or ""), country=str(body.get("country") or ""),
+                        playbook_id=str(body.get("playbook_id") or ""),
                     )
                     return (200, {"started": True}) if started else (409, {"error": "Une recherche est déjà en cours."})
                 if sub == "csv":
@@ -1381,6 +1403,7 @@ class ProspectionService:
                         country=str(body.get("country") or ""),
                         label=str(body.get("label") or ""),
                         run_audit=bool(body.get("audit", True)),
+                        playbook_id=str(body.get("playbook_id") or ""),
                     )
                     return (200, {"started": True}) if started else (409, {"error": "Une recherche est déjà en cours."})
                 if sub == "verify-emails":

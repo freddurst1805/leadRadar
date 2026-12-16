@@ -54,9 +54,16 @@
     section: "prospects", // prospects | search | validation | settings
     detailTab: "overview", // overview | message | followup
     meta: null,
+    metaFetchedAt: 0,
     counts: null,
     job: null,
     rows: [],
+    rowsByScope: { sites: null, agencies: null },
+    activateSeq: 0,
+    listSeq: 0,
+    searchesSeq: 0,
+    statusSeq: 0,
+    valSeq: 0,
     selectedId: null,
     detail: null,
     mode: "search",
@@ -172,6 +179,30 @@
     $("#px-form-places")?.classList.toggle("hidden", mode !== "places");
   }
 
+  function isAgencyPreset(p) {
+    return p && (p.is_agency !== undefined ? Boolean(p.is_agency) : p.id === "agences");
+  }
+
+  function syncPlacesPlaybooks() {
+    const gpSel = $("#px-gp-pb");
+    const gpWrap = $("#px-gp-pb-wrap");
+    if (!gpSel) return;
+    const isAg = st.scope === "agencies";
+    const enabled = st.playbooks.filter((p) => p.enabled);
+    if (isAg) {
+      const agPb = enabled.find((p) => p.id === "agences-web") || st.playbooks.find((p) => p.id === "agences-web");
+      gpSel.innerHTML = `<option value="agences-web">${esc(agPb ? agPb.name : "Agences web & digitales")}</option>`;
+      gpSel.value = "agences-web";
+      if (gpWrap) gpWrap.classList.add("hidden");
+    } else {
+      const cur = gpSel.value;
+      gpSel.innerHTML = `<option value="">Auto</option>` +
+        enabled.filter((p) => p.id !== "agences-web").map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+      gpSel.value = cur && cur !== "agences-web" && gpSel.querySelector(`option[value="${CSS.escape(cur)}"]`) ? cur : "";
+      if (gpWrap) gpWrap.classList.remove("hidden");
+    }
+  }
+
   function applyScopeUI() {
     const isAg = st.scope === "agencies";
     const lbl = $("#px-sec-prospects-label");
@@ -186,23 +217,41 @@
     }
     const searchModeBtn = root.querySelector('.px-mode[data-mode="search"]');
     if (searchModeBtn) searchModeBtn.classList.toggle("hidden", isAg);
+    const agModeBtn = root.querySelector('.px-mode[data-mode="agencies"]');
+    if (agModeBtn) agModeBtn.textContent = isAg ? "Registre FR (NAF)" : "Entreprises (FR · NAF)";
     setSearchMode(isAg ? "agencies" : "search");
 
-    const gpPb = $("#px-gp-pb");
-    if (gpPb) {
-      if (isAg && gpPb.querySelector('option[value="agences-web"]')) gpPb.value = "agences-web";
-      else if (!isAg && gpPb.value === "agences-web") gpPb.value = "";
-    }
+    syncPlacesPlaybooks();
     const gpQ = $("#px-gp-query");
     if (gpQ) {
       gpQ.placeholder = isAg
         ? "agence web Genève, digital agency Lisbon, agência digital São Paulo…"
         : "boutique hotel Porto, domaine viticole Valais, restaurant Lyon…";
     }
+
+    const allPresets = st.meta?.naf_presets || [{ id: "agences", label: "Agences web & digitales", is_agency: true }];
+    const scopedPresets = allPresets.filter((p) => (isAg ? isAgencyPreset(p) : !isAgencyPreset(p)));
     const nafSel = $("#px-naf-preset");
-    if (nafSel && isAg && nafSel.querySelector('option[value="agences"]')) {
-      nafSel.value = "agences";
-      $("#px-naf-custom-wrap")?.classList.add("hidden");
+    const nafWrap = $("#px-naf-preset-wrap");
+    if (nafSel) {
+      const prevVal = nafSel.value;
+      nafSel.innerHTML =
+        scopedPresets.map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("") +
+        (isAg ? "" : `<option value="custom">Codes NAF libres…</option>`);
+      if (prevVal && nafSel.querySelector(`option[value="${CSS.escape(prevVal)}"]`)) {
+        nafSel.value = prevVal;
+      } else if (scopedPresets[0]) {
+        nafSel.value = scopedPresets[0].id;
+      }
+      if (nafWrap) nafWrap.classList.toggle("hidden", isAg && scopedPresets.length === 1);
+      $("#px-naf-custom-wrap")?.classList.toggle("hidden", isAg || nafSel.value !== "custom");
+    }
+    const nafNote = $("#px-naf-note");
+    if (nafNote) {
+      const agCodes = isAg && scopedPresets.length === 1 && Array.isArray(scopedPresets[0].codes) && scopedPresets[0].codes.length
+        ? `Codes NAF ciblés : ${scopedPresets[0].codes.join(", ")}. `
+        : "";
+      nafNote.textContent = `${agCodes}API officielle « Recherche d'entreprises » (Sirene/RNE, gratuite, sans clé). Les entreprises opposées à la prospection sont écartées. Chaque passage examine 250 entreprises par département et reprend où le précédent s'est arrêté.`;
     }
 
     const naWrap = $("#px-na-toggle-wrap");
@@ -246,8 +295,8 @@
       if (st.valOpen) {
         st.valOpen = false;
       }
-      if (sec === "settings") loadSuppressions();
-      if (sec === "search") loadSearches();
+      if (!opts.skipLoad && sec === "settings") loadSuppressions();
+      if (!opts.skipLoad && sec === "search") loadSearches();
     }
   }
 
@@ -257,9 +306,6 @@
     const trades = (st.meta?.trades || []).map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join("");
     const localeOpts = (st.meta?.locales || [{ id: "fr-FR", lang: "fr", label: "FR · France", short: "FR" }])
       .map((l) => `<option value="${esc(l.id)}">${esc(l.label)}</option>`).join("");
-    const nafOpts = (st.meta?.naf_presets || [{ id: "agences", label: "Agences web & digitales" }])
-      .map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("") +
-      `<option value="custom">Codes NAF libres…</option>`;
     const gpKeySet = !!st.meta?.settings?.google_places_key_set;
     root.innerHTML = `
       <div class="px">
@@ -404,9 +450,9 @@
             </form>
 
             <form class="px-form hidden" id="px-form-agencies">
-              <label class="px-field px-grow">
+              <label class="px-field px-grow" id="px-naf-preset-wrap">
                 <span>Secteur (codes NAF)</span>
-                <select id="px-naf-preset">${nafOpts}</select>
+                <select id="px-naf-preset"></select>
               </label>
               <label class="px-field hidden" id="px-naf-custom-wrap" title="Codes NAF séparés par des virgules">
                 <span>Codes NAF</span>
@@ -421,7 +467,7 @@
                 <span>Inclure sans salarié</span>
               </label>
               <button class="btn btn-primary" type="submit">Chercher au registre</button>
-              <p class="muted small px-form-note">API officielle « Recherche d'entreprises » (Sirene/RNE, gratuite, sans clé). Les entreprises opposées à la prospection sont écartées. Chaque passage examine 250 entreprises par département et reprend où le précédent s'est arrêté.</p>
+              <p class="muted small px-form-note" id="px-naf-note">API officielle « Recherche d'entreprises » (Sirene/RNE, gratuite, sans clé). Les entreprises opposées à la prospection sont écartées. Chaque passage examine 250 entreprises par département et reprend où le précédent s'est arrêté.</p>
             </form>
 
             <form class="px-form hidden" id="px-form-places">
@@ -433,7 +479,7 @@
                 <span>Max</span>
                 <select id="px-gp-max"><option value="20">20</option><option value="40">40</option><option value="60" selected>60</option></select>
               </label>
-              <label class="px-field">
+              <label class="px-field" id="px-gp-pb-wrap">
                 <span>Playbook</span>
                 <select id="px-gp-pb"></select>
               </label>
@@ -667,7 +713,7 @@
         await api("naf", {
           method: "POST",
           body: {
-            preset_id: $("#px-naf-preset").value,
+            preset_id: st.scope === "agencies" ? ($("#px-naf-preset").value || "agences") : $("#px-naf-preset").value,
             naf_text: $("#px-naf-custom").value,
             departments: $("#px-depts").value,
             include_solo: $("#px-solo").checked,
@@ -700,7 +746,7 @@
           body: {
             query: $("#px-gp-query").value,
             max_results: Number($("#px-gp-max").value || 60),
-            playbook_id: $("#px-gp-pb").value,
+            playbook_id: st.scope === "agencies" ? "agences-web" : $("#px-gp-pb").value,
             include_no_site: $("#px-gp-nosite").checked,
           },
         });
@@ -724,7 +770,16 @@
       e.preventDefault();
       try {
         const locale = $("#px-urls-locale").value;
-        await api("urls", { method: "POST", body: { text: $("#px-urls").value, locale, lang: locale.split("-")[0], label: $("#px-label").value } });
+        await api("urls", {
+          method: "POST",
+          body: {
+            text: $("#px-urls").value,
+            locale,
+            lang: locale.split("-")[0],
+            label: $("#px-label").value,
+            playbook_id: st.scope === "agencies" ? "agences-web" : "",
+          },
+        });
         $("#px-result").classList.add("hidden");
         await refreshStatus();
       } catch (err) {
@@ -757,6 +812,7 @@
             lang: locale.split("-")[0],
             label: $("#px-csv-label").value,
             audit: $("#px-csv-audit").checked,
+            playbook_id: st.scope === "agencies" ? "agences-web" : "",
           },
         });
         $("#px-result").classList.add("hidden");
@@ -1119,15 +1175,17 @@
   }
 
   async function openValidationQueue(alreadyInSection = false) {
+    const reqSeq = ++st.valSeq;
     try {
       const qs = st.valScope ? `?limit=60&scope=${encodeURIComponent(st.valScope)}` : "?limit=60";
       const res = await api(`validation-queue${qs}`);
+      if (reqSeq !== st.valSeq) return;
       st.valItems = res.items || [];
       st.outreach = res.outreach || st.outreach;
       st.valIdx = 0;
       st.valOpen = true;
       if (!alreadyInSection) setSection("validation", { skipLoad: true });
-      renderValidation();
+      if (st.section === "validation") renderValidation();
     } catch (err) { toast(err.message, "err"); }
   }
 
@@ -1290,20 +1348,13 @@
 
   function renderPlaybooks() {
     const sel = $("#px-q-playbook");
-    const gpSel = $("#px-gp-pb");
-    const pbOpts = `<option value="">Auto</option>` +
-      st.playbooks.filter((p) => p.enabled).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
     if (sel) {
       const cur = sel.value;
       sel.innerHTML = `<option value="">Playbook : auto (selon secteur)</option>` +
         st.playbooks.filter((p) => p.enabled).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
       sel.value = cur;
     }
-    if (gpSel) {
-      const cur = gpSel.value;
-      gpSel.innerHTML = pbOpts;
-      gpSel.value = cur;
-    }
+    syncPlacesPlaybooks();
     const chips = $("#px-pb-chips");
     if (chips) {
       chips.innerHTML = `<span class="muted small">Playbooks :</span>` +
@@ -1420,11 +1471,14 @@
   }
 
   async function loadSearches() {
+    const reqSeq = ++st.searchesSeq;
+    const reqScope = st.scope;
+    const scoped = st.active && (st.section === "prospects" || st.section === "search");
     try {
-      const qs = st.active && (st.section === "prospects" || st.section === "search")
-        ? `?scope=${encodeURIComponent(st.scope)}`
-        : "";
-      st.searches = (await api(`searches${qs}`)).searches;
+      const qs = scoped ? `?scope=${encodeURIComponent(reqScope)}` : "";
+      const data = await api(`searches${qs}`);
+      if (reqSeq !== st.searchesSeq || (scoped && reqScope !== st.scope)) return;
+      st.searches = data.searches;
       renderHistory();
     } catch {
       /* l'historique est secondaire : on réessaiera au prochain passage */
@@ -1520,12 +1574,15 @@
   }
 
   async function refreshStatus() {
+    const reqSeq = ++st.statusSeq;
+    const scoped = st.active && (st.section === "prospects" || st.section === "search");
+    const reqScope = st.scope;
     try {
-      const scoped = st.active && (st.section === "prospects" || st.section === "search");
       const qs = scoped
-        ? `?scope=${encodeURIComponent(st.scope)}&include_not_agency=${st.scope === "agencies" && !st.includeNotAgency ? "0" : "1"}`
+        ? `?scope=${encodeURIComponent(reqScope)}&include_not_agency=${reqScope === "agencies" && !st.includeNotAgency ? "0" : "1"}`
         : "";
       const data = await api(`status${qs}`);
+      if (reqSeq !== st.statusSeq) return;
       st.job = data.job;
       st.counts = data.counts;
       st.outreach = data.outreach || st.outreach;
@@ -1543,7 +1600,7 @@
     } catch {
       /* serveur momentanément indisponible : on réessaiera au prochain tour */
     } finally {
-      schedule();
+      if (reqSeq === st.statusSeq) schedule();
     }
   }
 
@@ -1556,6 +1613,8 @@
   // ------------------------------------------------------------------ Liste
 
   async function loadList() {
+    const reqSeq = ++st.listSeq;
+    const reqScope = st.scope;
     const f = st.filters;
     const params = new URLSearchParams({
       status: f.status,
@@ -1564,15 +1623,17 @@
       email: f.email || "",
       ai: f.ai || "",
       q: f.q,
-      scope: st.scope,
-      include_not_agency: st.scope === "agencies" && !st.includeNotAgency ? "0" : "1",
+      scope: reqScope,
+      include_not_agency: reqScope === "agencies" && !st.includeNotAgency ? "0" : "1",
     });
     try {
       const data = await api(`prospects?${params}`);
+      if (reqSeq !== st.listSeq || reqScope !== st.scope) return;
       st.rows = data.prospects;
+      st.rowsByScope[reqScope] = st.rows;
       renderList();
     } catch (err) {
-      toast(err.message, "err");
+      if (reqSeq === st.listSeq) toast(err.message, "err");
     }
   }
 
@@ -1634,13 +1695,18 @@
       st.detailTab = "overview";
     }
     st.selectedId = id;
-    renderList();
+    const listEl = $("#px-list");
+    if (listEl) {
+      listEl.querySelector(".px-row.selected")?.classList.remove("selected");
+      listEl.querySelector(`.px-row[data-id="${CSS.escape(id)}"]`)?.classList.add("selected");
+    }
     try {
       const data = await api(`prospects/${id}`);
+      if (st.selectedId !== id) return;
       st.detail = data.prospect;
       renderDetail();
     } catch (err) {
-      toast(err.message, "err");
+      if (st.selectedId === id) toast(err.message, "err");
     }
   }
 
@@ -2122,11 +2188,25 @@
 
   // ------------------------------------------------------------------ Activation
 
+  function refreshMetaInBackground() {
+    const now = Date.now();
+    if (now - st.metaFetchedAt < 60000) return;
+    st.metaFetchedAt = now;
+    api("meta").then((meta) => {
+      st.meta = meta;
+      st.metaFetchedAt = Date.now();
+      st.playbooks = meta?.playbooks || [];
+      if (st.active && !st.editPbId) renderPlaybooks();
+    }).catch(() => { st.metaFetchedAt = 0; });
+  }
+
   async function activate(view = "px-sites") {
+    const seq = ++st.activateSeq;
     const normalized = view === "prospection" ? "px-sites" : view;
     const prevScope = st.scope;
+    const isScopeView = normalized === "px-sites" || normalized === "px-agencies";
     st.navView = normalized;
-    if (normalized === "px-sites" || normalized === "px-agencies") {
+    if (isScopeView) {
       st.scope = normalized === "px-agencies" ? "agencies" : "sites";
       st.lastScopeView = normalized;
       st.filters = filtersByScope[st.scope];
@@ -2136,26 +2216,56 @@
       }
     }
     st.active = true;
-    try {
-      st.meta = await api("meta");
-    } catch (err) {
-      root.innerHTML = `<div class="px-empty">L'outil Prospection n'a pas pu démarrer : ${esc(err.message)}</div>`;
-      return;
+
+    const needsInit = !st.meta || !root.querySelector(".px");
+    if (needsInit) {
+      try {
+        st.meta = await api("meta");
+        st.metaFetchedAt = Date.now();
+      } catch (err) {
+        if (seq === st.activateSeq) {
+          root.innerHTML = `<div class="px-empty">L'outil Prospection n'a pas pu démarrer : ${esc(err.message)}</div>`;
+        }
+        return;
+      }
+      if (seq !== st.activateSeq || !st.active) return;
+      renderShell();
+    } else {
+      refreshMetaInBackground();
     }
-    if (!root.querySelector(".px")) renderShell();
-    applyScopeUI();
+
+    if (needsInit || isScopeView) applyScopeUI();
 
     const targetSec = normalized === "px-validation" ? "validation"
       : normalized === "px-settings" ? "settings"
       : "prospects";
-    setSection(targetSec);
-    if (targetSec === "prospects") renderDetail();
-
-    await refreshStatus();
-    if (targetSec === "prospects" || targetSec === "search") {
-      await loadSearches();
-      if (targetSec === "prospects") await loadList();
+    setSection(targetSec, { skipLoad: true });
+    if (targetSec === "prospects") {
+      if (prevScope !== st.scope || needsInit) {
+        const cached = st.rowsByScope[st.scope];
+        const listEl = $("#px-list");
+        if (cached) {
+          st.rows = cached;
+          renderList();
+        } else if (listEl) {
+          st.rows = [];
+          listEl.innerHTML = `<div class="px-empty">Chargement…</div>`;
+        }
+      }
+      renderDetail();
     }
+
+    const tasks = [refreshStatus()];
+    if (targetSec === "validation") {
+      tasks.push(openValidationQueue(true));
+    } else if (targetSec === "settings") {
+      tasks.push(loadSuppressions());
+    } else if (targetSec === "prospects") {
+      tasks.push(loadList(), loadSearches());
+    } else if (targetSec === "search") {
+      tasks.push(loadSearches());
+    }
+    await Promise.all(tasks);
   }
 
   function deactivate() {

@@ -709,30 +709,36 @@
   }
 
   async function loadDirectoryView() {
-    const dir = await ensureDirectoryLoaded();
-    await refreshStatus();
-
-    // Perf par source
-    const perf = (state.statusData && state.statusData.stats && state.statusData.stats.source_perf) || [];
-    const maxHot = Math.max(1, ...perf.map((r) => r.hot || 0));
-    $("#source-perf-body").innerHTML = perf.length
-      ? perf.map((r) => {
-          const w = Math.round(((r.hot || 0) / maxHot) * 100);
-          return `
-          <tr>
-            <td><strong>${esc(r.source_name)}</strong></td>
-            <td class="col-num">${r.total}</td>
-            <td>
-              <span class="perf-bar-wrap">
-                <span class="perf-bar"><span class="perf-bar-fill" style="width:${w}%"></span></span>
-                <span class="badge ${r.hot ? "s-high" : ""} num">${r.hot}</span>
-              </span>
-            </td>
-            <td class="col-num">${r.engaged}</td>
-            <td class="col-num">${r.won ? `<span class="badge s-high">${r.won}</span>` : r.won}</td>
-          </tr>`;
-        }).join("")
-      : `<tr><td colspan="5" class="muted" style="text-align:center;padding:28px">Lance une collecte pour voir la performance par source.</td></tr>`;
+    await ensureDirectoryLoaded();
+    const renderPerf = () => {
+      const perf = (state.statusData && state.statusData.stats && state.statusData.stats.source_perf) || [];
+      const maxHot = Math.max(1, ...perf.map((r) => r.hot || 0));
+      $("#source-perf-body").innerHTML = perf.length
+        ? perf.map((r) => {
+            const w = Math.round(((r.hot || 0) / maxHot) * 100);
+            return `
+            <tr>
+              <td><strong>${esc(r.source_name)}</strong></td>
+              <td class="col-num">${r.total}</td>
+              <td>
+                <span class="perf-bar-wrap">
+                  <span class="perf-bar"><span class="perf-bar-fill" style="width:${w}%"></span></span>
+                  <span class="badge ${r.hot ? "s-high" : ""} num">${r.hot}</span>
+                </span>
+              </td>
+              <td class="col-num">${r.engaged}</td>
+              <td class="col-num">${r.won ? `<span class="badge s-high">${r.won}</span>` : r.won}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="5" class="muted" style="text-align:center;padding:28px">Lance une collecte pour voir la performance par source.</td></tr>`;
+    };
+    if (state.statusData) {
+      renderPerf();
+      refreshStatus().then(() => { if (state.view === "directory") renderPerf(); });
+    } else {
+      await refreshStatus();
+      renderPerf();
+    }
 
     // La liste des communautés (affichage et édition) est gérée par directory.js.
   }
@@ -810,6 +816,7 @@
   }
 
   async function loadSourcesView() {
+    if ((state.sources || []).length) renderSourcesTable();
     try {
       const data = await api("/api/sources");
       state.sources = data.sources || [];
@@ -1735,9 +1742,9 @@
     window.addEventListener("pagehide", () => {
       try { navigator.sendBeacon("/api/bye"); } catch {}
     });
-    await populateSourceFilter();
-    await refreshStatus();
-    if (state.view === "feed") await loadLeads();
+    const bootTasks = [populateSourceFilter(), refreshStatus()];
+    if (state.view === "feed") bootTasks.push(loadLeads());
+    await Promise.all(bootTasks);
     state.pollTimer = setInterval(refreshStatus, 4000);
   }
 

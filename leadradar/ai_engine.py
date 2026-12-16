@@ -333,6 +333,8 @@ class LeadAnalyzer:
         self.engine_label: str | None = None
         self.last_run: str | None = None
         self._live_check_cache: tuple[float, str, bool] | None = None
+        self._live_check_lock = threading.Lock()
+        self._live_check_inflight = False
         self.stopping = False
         self.cancel_requested = False
         kill_orphan_engine()
@@ -352,8 +354,27 @@ class LeadAnalyzer:
     def _is_live_ready_cached(self, ai: dict[str, Any]) -> bool:
         url = ai.get("url", "")
         now = time.time()
-        if self._live_check_cache and self._live_check_cache[1] == url and (now - self._live_check_cache[0]) < 15.0:
-            return self._live_check_cache[2]
+        cached = self._live_check_cache
+        if cached and cached[1] == url:
+            if (now - cached[0]) < 15.0 or self.stopping:
+                return cached[2]
+            # Cache périmé : on renvoie la dernière valeur connue sans bloquer l'UI et on rafraîchit en fond.
+            with self._live_check_lock:
+                if not self._live_check_inflight:
+                    self._live_check_inflight = True
+                    api_key = ai.get("api_key", "")
+                    model = ai.get("model", "local")
+
+                    def _refresh() -> None:
+                        try:
+                            ready = OpenAICompatClient(url, api_key, model).available()
+                            self._live_check_cache = (time.time(), url, ready)
+                        finally:
+                            with self._live_check_lock:
+                                self._live_check_inflight = False
+
+                    threading.Thread(target=_refresh, name="leadradar-ai-probe", daemon=True).start()
+            return cached[2]
         client = OpenAICompatClient(url, ai.get("api_key", ""), ai.get("model", "local"))
         ready = client.available()
         self._live_check_cache = (now, url, ready)

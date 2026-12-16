@@ -1688,6 +1688,10 @@ class ProspectStore:
                 )
         return sid
 
+    def campaign_names(self) -> list[str]:
+        with self._connect() as conn:
+            return [r[0] for r in conn.execute("SELECT DISTINCT campaign FROM prospects WHERE campaign != ''")]
+
     def list_searches(self, *, scope: str = "") -> list[dict[str, Any]]:
         ag_sql = _scope_clause("agencies", include_not_agency=True)
         with self._connect() as conn:
