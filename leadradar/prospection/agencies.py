@@ -32,16 +32,34 @@ log = logging.getLogger("leadradar.prospection.agencies")
 REGISTRY_URL = "https://recherche-entreprises.api.gouv.fr/search"
 USER_AGENT = "LeadRadar/1.0"
 ORIGIN = "registre-agences"
+ORIGIN_NAF = "registre-naf"
 TRADE_LABEL = "Agence web"
 
-# Codes d'activité (NAF) sous lesquels s'inscrivent les agences web.
+# Codes d'activité (NAF) sous lesquels s'inscrivent les agences web (et presets sectoriels).
 NAF_LABELS: dict[str, str] = {
     "62.01Z": "Programmation informatique",
     "62.02A": "Conseil en systèmes et logiciels informatiques",
     "63.12Z": "Portails Internet",
     "73.11Z": "Activités des agences de publicité",
     "74.10Z": "Activités spécialisées de design",
+    "47.91A": "Vente à distance sur catalogue général",
+    "47.91B": "Vente à distance sur catalogue spécialisé",
+    "01.21Z": "Culture de la vigne",
+    "11.02A": "Fabrication de vins effervescents",
+    "11.02B": "Vinification",
+    "55.10Z": "Hôtels et hébergement similaire",
+    "55.20Z": "Hébergement touristique et autre hébergement de courte durée",
+    "55.30Z": "Terrains de camping et parcs pour caravanes",
+    "79.11Z": "Activités des agences de voyage",
+    "79.12Z": "Activités des voyagistes",
+    "68.31Z": "Agences immobilières",
+    "71.11Z": "Activités d'architecture",
+    "71.12B": "Ingénierie, études techniques",
+    "69.10Z": "Activités juridiques",
+    "69.20Z": "Activités comptables",
+    "56.10A": "Restauration traditionnelle",
 }
+AGENCY_NAF_CODES = ("62.01Z", "62.02A", "63.12Z", "73.11Z", "74.10Z")
 EFFECTIF_LABELS: dict[str, str] = {
     "NN": "sans salarié déclaré", "00": "sans salarié", "01": "1 ou 2 salariés", "02": "3 à 5 salariés",
     "03": "6 à 9 salariés", "11": "10 à 19 salariés", "12": "20 à 49 salariés", "21": "50 à 99 salariés",
@@ -49,6 +67,37 @@ EFFECTIF_LABELS: dict[str, str] = {
 EMPLOYERS = ("01", "02", "03", "11", "12")  # de 1 à 49 salariés : au-delà, l'agence a ses propres développeurs
 # Mots cherchés dans le nom des entreprises : ces recherches passent en premier, elles visent juste.
 NAME_HINTS = ("web", "digital", "agence", "studio", "site", "numerique", "communication", "design", "creation", "internet")
+
+NAF_PRESETS: tuple[dict[str, Any], ...] = (
+    {"id": "agences", "label": "Agences web & digitales", "codes": list(AGENCY_NAF_CODES), "hints": NAME_HINTS, "playbook": "agences-web", "is_agency": True},
+    {"id": "ecommerce", "label": "E-commerce & vente à distance", "codes": ["47.91A", "47.91B"], "hints": ("shop", "store", "boutique", "maison", "atelier", "bio", "design"), "playbook": "ecommerce-viticole", "is_agency": False},
+    {"id": "viticole", "label": "Domaines viticoles & vins", "codes": ["01.21Z", "11.02A", "11.02B"], "hints": ("chateau", "domaine", "vignoble", "cave", "clos", "mas", "maison", "champagne"), "playbook": "ecommerce-viticole", "is_agency": False},
+    {"id": "hotellerie", "label": "Hôtellerie & hébergements", "codes": ["55.10Z", "55.20Z", "55.30Z"], "hints": ("hotel", "auberge", "chateau", "domaine", "lodge", "residence", "camping"), "playbook": "hotellerie-tourisme", "is_agency": False},
+    {"id": "tourisme", "label": "Agences de voyage & tourisme", "codes": ["79.11Z", "79.12Z"], "hints": ("voyage", "travel", "tour", "evasion", "decouverte"), "playbook": "hotellerie-tourisme", "is_agency": False},
+    {"id": "immobilier", "label": "Agences immobilières", "codes": ["68.31Z"], "hints": ("immo", "immobilier", "propriete", "patrimoine", "cabinet"), "playbook": "general-pme", "is_agency": False},
+    {"id": "architectes", "label": "Architectes & bureaux d'études", "codes": ["71.11Z", "71.12B"], "hints": ("architecte", "atelier", "studio", "agence"), "playbook": "general-pme", "is_agency": False},
+    {"id": "conseil", "label": "Avocats, notaires & comptables", "codes": ["69.10Z", "69.20Z"], "hints": ("cabinet", "avocat", "notaire", "expertise", "audit"), "playbook": "general-pme", "is_agency": False},
+    {"id": "restauration", "label": "Restauration traditionnelle", "codes": ["56.10A"], "hints": ("restaurant", "bistrot", "table", "brasserie", "auberge"), "playbook": "general-pme", "is_agency": False},
+)
+NAF_PRESET_BY_ID: dict[str, dict[str, Any]] = {p["id"]: p for p in NAF_PRESETS}
+
+
+def parse_naf_codes(text: str) -> list[str]:
+    """« 47.91A, 4791b ; 11.02A » → ['47.91A', '47.91B', '11.02A']."""
+    out: list[str] = []
+    for raw in re.split(r"[\s,;/+]+", text or ""):
+        c = raw.strip().upper().replace(" ", "")
+        if not c:
+            continue
+        if re.fullmatch(r"\d{4}[A-Z]", c):
+            c = f"{c[:2]}.{c[2:]}"
+        if not re.fullmatch(r"\d{2}\.\d{2}[A-Z]", c):
+            raise ValueError(f"Code NAF invalide : « {raw.strip()} » (format attendu : 47.91A).")
+        if c not in out:
+            out.append(c)
+    if not out:
+        raise ValueError("Indique au moins un code NAF (ex. 47.91A, 11.02A).")
+    return out
 
 DEPARTMENTS: dict[str, str] = {
     "01": "Ain", "02": "Aisne", "03": "Allier", "04": "Alpes-de-Haute-Provence", "05": "Hautes-Alpes",
@@ -215,21 +264,31 @@ def _company(r: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def registry_companies(departement: str, *, include_solo: bool = False, skip: set[str] | None = None,
-                       limit: int = 300, should_stop: Callable[[], bool] = lambda: False) -> tuple[list[dict[str, Any]], int]:
-    """Entreprises d'un département à examiner, d'abord celles dont le nom évoque le web.
+def registry_companies(
+    departement: str,
+    *,
+    include_solo: bool = False,
+    skip: set[str] | None = None,
+    limit: int = 300,
+    should_stop: Callable[[], bool] = lambda: False,
+    naf_codes: list[str] | tuple[str, ...] | None = None,
+    hints: list[str] | tuple[str, ...] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Entreprises d'un département à examiner pour les codes NAF demandés (par défaut : agences web).
 
     Retourne (fiches, nombre d'entreprises écartées car opposées à la prospection ou individuelles).
     """
     skip = skip or set()
+    codes = list(naf_codes) if naf_codes else list(AGENCY_NAF_CODES)
+    search_hints = tuple(hints) if hints is not None else NAME_HINTS
     effectifs = ",".join(EMPLOYERS + (("NN", "00") if include_solo else ()))
     base = {
-        "activite_principale": ",".join(NAF_LABELS), "etat_administratif": "A", "departement": departement,
+        "activite_principale": ",".join(codes), "etat_administratif": "A", "departement": departement,
         "tranche_effectif_salarie": effectifs, "per_page": 25,
     }
     found: dict[str, dict[str, Any]] = {}
     refused = 0
-    for hint in (*NAME_HINTS, ""):
+    for hint in (*search_hints, ""):
         page, pages = 1, 1
         while page <= pages and len(found) < limit and not should_stop():
             params = dict(base, page=page)
@@ -495,6 +554,7 @@ def qualify(url: str, registry: dict[str, Any] | None = None) -> dict[str, Any]:
     recruit_url, recruit_label = _recruit_page(page.html, page.final_url)
 
     contacts = audit_mod.extract_contacts(page.html, page.final_url)
+    email_sources: dict[str, str] = {e: page.final_url for e in contacts["emails"]}
     if not rank_emails(contacts["emails"], final_host, registry.get("names")):
         for extra in (contacts["contact_page"], _legal_page(page.html, page.final_url) or contacts["legal_page"]):
             if not extra:
@@ -502,12 +562,16 @@ def qualify(url: str, registry: dict[str, Any] | None = None) -> dict[str, Any]:
             sub = audit_mod.fetch_page(extra, timeout=8)
             if sub.error:
                 continue
-            more = audit_mod.extract_contacts(sub.html, sub.final_url or extra)
+            sub_url = sub.final_url or extra
+            more = audit_mod.extract_contacts(sub.html, sub_url)
+            for e in more["emails"]:
+                email_sources.setdefault(e, sub_url)
             for key in ("emails", "phones", "whatsapp"):
                 contacts[key] = list(dict.fromkeys(contacts[key] + more[key]))[:6]
             if rank_emails(contacts["emails"], final_host, registry.get("names")):
                 break
     contacts["emails"] = rank_emails(contacts["emails"], final_host, registry.get("names"))[:5]
+    contacts["email_source_url"] = email_sources.get(contacts["emails"][0], "") if contacts["emails"] else ""
     result["contacts"] = contacts
 
     # Nom tel que l'agence l'écrit sur son site (casse correcte), s'il correspond à celui du registre.
@@ -556,10 +620,12 @@ def qualify(url: str, registry: dict[str, Any] | None = None) -> dict[str, Any]:
     return result
 
 
-def candidate(company: dict[str, Any], site: dict[str, Any]) -> dict[str, Any]:
+def candidate(company: dict[str, Any], site: dict[str, Any], *, origin: str = ORIGIN, playbook_id: str = "agences-web") -> dict[str, Any]:
     """Fiche prête pour `store.add_candidates`."""
     url, host = audit_mod.normalize_url(site["url"])
     return {
-        "name": company["name"], "website": url, "host_key": audit_mod.site_key(url), "origin": ORIGIN,
+        "name": company["name"], "website": url, "host_key": audit_mod.site_key(url), "origin": origin,
         "osm_ref": f"siren:{company['siren']}", "address": company["address"], "phone": "", "email": "",
+        "country": "fr", "locale": "fr-FR", "playbook_id": playbook_id,
+        "source_url": f"https://annuaire-entreprises.data.gouv.fr/entreprise/{company['siren']}",
     }

@@ -265,5 +265,8 @@ def find_businesses(folder: Path, trade_id: str, city: str, uf: str = "") -> lis
             "address": pretty_name(re.sub(r"\s+", " ", r.get("address", "")).strip())[:160],
             "osm_ref": f"cadastur/{cnpj}" if cnpj else "",
             "origin": "cadastur",
+            "country": "br",
+            "locale": "pt-BR",
+            "source_url": "https://cadastur.turismo.gov.br/",
         })
     return out

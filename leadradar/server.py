@@ -91,8 +91,8 @@ class AppState:
         self.listen_port = listen_port
         self.db = db or LeadDB()
         self.analyzer = LeadAnalyzer(self.db, self.get_config)
-        # Outil Prospection : autonome (sa base, ses routes), il ne partage que la config de l'agent local.
-        self.prospection = ProspectionService(self.get_config)
+        # Outil Prospection : autonome (sa base, ses routes), partage config et verrou GPU/llama-server de l'analyzer.
+        self.prospection = ProspectionService(self.get_config, analyzer=self.analyzer)
         self.directory = DirectoryStore()
         self.channels = ChannelsStore()
         self.presence = Presence()
@@ -189,6 +189,14 @@ class AppState:
                 )
 
             write_briefing_files(self.db, cfg)
+            prosp_res: dict[str, Any] = {}
+            try:
+                self.prospection.tick_outreach(force_imap=True)
+                prosp_res = self.prospection.run_nightly_batch()
+            except Exception as e:
+                log.exception("Routine nocturne Prospection en échec : %s", e)
+                prosp_res = {"error": str(e)}
+
             now_local_date = datetime.now().strftime("%Y-%m-%d")
             summary = {
                 "at": utcnow_iso(),
@@ -197,6 +205,7 @@ class AppState:
                 "ai_analyzed": ai_res.get("analyzed", 0),
                 "drafts_generated": ai_res.get("drafts_generated", 0),
                 "ai_error": ai_res.get("error"),
+                "prospection": prosp_res,
             }
             self._record_auto_state(
                 last_nightly_date=now_local_date,
@@ -230,6 +239,7 @@ class AppState:
 
         def loop():
             last_periodic_ts = time.time()
+            last_outreach_ts = 0.0
             while not self.stopping:
                 for _ in range(6):
                     if self.stopping:
@@ -268,6 +278,14 @@ class AppState:
                         last_periodic_ts = time.time()
                         log.info("Collecte périodique automatique…")
                         self.trigger_collect(auto_analyze=True)
+
+                # 3. Prospection : veille IMAP (10 min) + envoi SMTP étalé (si activé)
+                if time.time() - last_outreach_ts >= 60:
+                    last_outreach_ts = time.time()
+                    try:
+                        self.prospection.tick_outreach()
+                    except Exception as e:
+                        log.warning("Tick Prospection en échec : %s", e)
 
         threading.Thread(target=loop, name="leadradar-scheduler", daemon=True).start()
 
@@ -981,6 +999,7 @@ def run_server(
         print("\nArrêt de LeadRadar…", flush=True)
     finally:
         state.stopping = True
+        state.prospection.stop()
         state.analyzer.stopping = True
         state.analyzer._stop_own_engine()
         httpd.server_close()

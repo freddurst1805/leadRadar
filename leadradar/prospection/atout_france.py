@@ -143,5 +143,8 @@ def find_businesses(folder: Path, trade_id: str, city: str) -> list[dict[str, An
             "address": address[:160],
             "osm_ref": ref,
             "origin": "atout-france",
+            "country": "fr",
+            "locale": "fr-FR",
+            "source_url": "https://www.classement.atout-france.fr/",
         })
     return out

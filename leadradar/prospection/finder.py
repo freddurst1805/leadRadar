@@ -5,15 +5,20 @@ Aucune page n'est aspirée : on lit seulement les fiches déjà publiées dans O
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import logging
+import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
 from .audit import normalize_url, site_key
+from .deliverability import normalize_email
 
 log = logging.getLogger("leadradar.prospection.finder")
 
@@ -55,22 +60,45 @@ TRADES: list[dict[str, Any]] = [
 ]
 TRADE_BY_ID = {t["id"]: t for t in TRADES}
 
-# Langue du message selon le pays de la ville.
-LANG_BY_COUNTRY = {
-    "fr": "fr", "be": "fr", "ch": "fr", "lu": "fr", "mc": "fr", "ca": "en",
-    "br": "pt", "pt": "pt", "ao": "pt", "mz": "pt",
-    "es": "es", "cl": "es", "ar": "es", "mx": "es", "co": "es", "pe": "es", "uy": "es", "py": "es",
-    "bo": "es", "ec": "es", "ve": "es", "cr": "es", "pa": "es", "do": "es", "gt": "es",
+# Langue et variante régionale du message selon le pays et la région (codes ISO).
+LOCALE_BY_COUNTRY = {
+    "fr": "fr-FR", "lu": "fr-FR", "mc": "fr-FR",
+    "be": "fr-BE",
+    "ch": "fr-CH",
+    "ca": "en",
+    "br": "pt-BR",
+    "pt": "pt-PT", "ao": "pt-PT", "mz": "pt-PT",
+    "es": "es-ES",
+    "cl": "es-LATAM", "ar": "es-LATAM", "mx": "es-LATAM", "co": "es-LATAM", "pe": "es-LATAM",
+    "uy": "es-LATAM", "py": "es-LATAM", "bo": "es-LATAM", "ec": "es-LATAM", "ve": "es-LATAM",
+    "cr": "es-LATAM", "pa": "es-LATAM", "do": "es-LATAM", "gt": "es-LATAM",
 }
-# Régions dont la langue n'est pas celle du reste du pays (codes ISO pays-région, tels que les donne OpenStreetMap).
-# Seul le Québec est francophone au Canada. La Flandre parle néerlandais : un message en français y passe mal,
-# l'anglais est mieux reçu.
-LANG_BY_REGION = {"ca-qc": "fr", "be-vlg": "en"}
+LANG_BY_COUNTRY = {k: v.split("-", 1)[0] for k, v in LOCALE_BY_COUNTRY.items()}
+
+# Cantons suisses francophones (ou bilingues à majorité FR : FR, VS).
+# Les autres cantons (alémaniques dont Berne, et le Tessin italophone) reçoivent l'anglais.
+CH_FR_CANTONS = frozenset({"ge", "vd", "ne", "ju", "fr", "vs"})
+
+# Régions dont la langue diffère du reste du pays (codes ISO pays-région, tels que les donne OpenStreetMap).
+# Seul le Québec est francophone au Canada. La Flandre parle néerlandais : l'anglais y est mieux reçu.
+LOCALE_BY_REGION = {"ca-qc": "fr-CA", "be-vlg": "en", "be-wal": "fr-BE", "be-bru": "fr-BE"}
+LANG_BY_REGION = {k: v.split("-", 1)[0] for k, v in LOCALE_BY_REGION.items()}
 
 
-def message_lang(country: str, region: str) -> str:
+def message_locale(country: str, region: str = "") -> tuple[str, str]:
+    """Retourne `(lang, locale)` d'après le pays et la région ISO."""
+    c = (country or "").strip().lower()
+    r = (region or "").strip().lower()
+    if c == "ch" and r:
+        loc = "fr-CH" if r in CH_FR_CANTONS else "en"
+    else:
+        loc = LOCALE_BY_REGION.get(f"{c}-{r}") or LOCALE_BY_COUNTRY.get(c, "en")
+    return loc.split("-", 1)[0], loc
+
+
+def message_lang(country: str, region: str = "") -> str:
     """Langue du message de prospection pour une ville, d'après son pays et sa région."""
-    return LANG_BY_REGION.get(f"{country}-{region}".lower(), LANG_BY_COUNTRY.get(country, "en"))
+    return message_locale(country, region)[0]
 
 
 class FinderError(Exception):
@@ -113,13 +141,15 @@ def geocode(place: str) -> dict[str, Any]:
     # Code de région ISO (« BR-RJ ») : sert à ne pas confondre deux communes homonymes dans un registre national.
     region = str((best.get("address") or {}).get("ISO3166-2-lvl4") or "")
     region = region.split("-", 1)[1] if "-" in region else ""
+    lang, locale = message_locale(country, region)
     return {
         "query": q,
         "name": (best.get("name") or q),
         "display_name": best.get("display_name") or q,
         "country": country,
         "region": region,
-        "lang": message_lang(country, region),
+        "lang": lang,
+        "locale": locale,
         "zone": zone,
     }
 
@@ -202,6 +232,7 @@ def find_businesses(trade_id: str, place: dict[str, Any], limit: int = 400, quic
                     website = ""
         street = " ".join(x for x in (tags.get("addr:housenumber", ""), tags.get("addr:street", "")) if x).strip()
         city = tags.get("addr:city", "")
+        osm_ref = f"{el.get('type', 'node')}/{el.get('id')}"
         out.append({
             "name": name[:120],
             "website": website,
@@ -209,7 +240,8 @@ def find_businesses(trade_id: str, place: dict[str, Any], limit: int = 400, quic
             "phone": _first(tags, "phone", "contact:phone", "contact:mobile", "mobile"),
             "email": _first(tags, "email", "contact:email").lower(),
             "address": ", ".join(x for x in (street, city) if x)[:160],
-            "osm_ref": f"{el.get('type', 'node')}/{el.get('id')}",
+            "osm_ref": osm_ref,
+            "source_url": f"https://www.openstreetmap.org/{osm_ref}",
         })
 
     # Un même site sur trois fiches ou plus = un réseau d'agences, pas un commerce indépendant.
@@ -262,3 +294,148 @@ def parse_pasted(text: str) -> list[dict[str, Any]]:
             "phone": "", "email": "", "address": "", "osm_ref": "",
         })
     return out
+
+
+_CSV_ALIASES: dict[str, tuple[str, ...]] = {
+    "name": ("name", "nom", "entreprise", "societe", "company", "raison sociale", "nome", "empresa", "nombre", "enseigne", "etablissement", "title", "business", "comercio"),
+    "website": ("website", "site", "site web", "url", "web", "domain", "domaine", "homepage", "site internet", "sitio", "sitio web", "pagina web", "link"),
+    "email": ("email", "e mail", "mail", "courriel", "correo", "adresse email", "adresse mail", "correo electronico"),
+    "phone": ("phone", "telephone", "tel", "telefone", "telefono", "mobile", "whatsapp", "celular", "telemovel"),
+    "trade": ("trade", "metier", "secteur", "activite", "activity", "category", "categorie", "niche", "ramo", "sector", "industry", "rubro"),
+    "place": ("place", "ville", "city", "cidade", "ciudad", "lieu", "commune", "localite", "localisation", "location"),
+    "country": ("country", "pays", "pais", "code pays", "country code"),
+    "region": ("region", "canton", "province", "state", "etat", "estado", "departement"),
+    "address": ("address", "adresse", "endereco", "direccion", "rua", "rue"),
+    "source_url": ("source url", "source", "origine", "url source", "lien source", "reference"),
+    "notes": ("notes", "note", "commentaire", "commentaires", "observacao", "observacoes", "remarks", "comentario"),
+}
+
+_COUNTRY_NAMES: dict[str, str] = {
+    "france": "fr", "suisse": "ch", "switzerland": "ch", "schweiz": "ch", "belgique": "be", "belgium": "be",
+    "belgie": "be", "luxembourg": "lu", "monaco": "mc", "canada": "ca", "quebec": "ca", "bresil": "br",
+    "brasil": "br", "brazil": "br", "portugal": "pt", "espagne": "es", "espana": "es", "spain": "es",
+    "chili": "cl", "chile": "cl", "argentine": "ar", "argentina": "ar", "mexique": "mx", "mexico": "mx",
+    "colombie": "co", "colombia": "co", "perou": "pe", "peru": "pe", "uruguay": "uy",
+}
+
+
+def _fold_header(raw: str) -> str:
+    s = unicodedata.normalize("NFKD", (raw or "").strip().lower())
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _detect_delimiter(sample: str) -> str:
+    first_lines = "\n".join(sample.splitlines()[:10])
+    try:
+        dialect = csv.Sniffer().sniff(first_lines, delimiters=";,\t|")
+        return dialect.delimiter
+    except csv.Error:
+        counts = {d: first_lines.count(d) for d in (";", ",", "\t", "|")}
+        best = max(counts, key=counts.get)
+        return best if counts[best] > 0 else ","
+
+
+def _norm_country(raw: str) -> tuple[str, str]:
+    """Retourne `(country_iso2, implied_region)` depuis un nom de pays ou code ISO."""
+    folded = _fold_header(raw)
+    if not folded:
+        return "", ""
+    if folded == "quebec":
+        return "ca", "qc"
+    if len(folded) == 2 and folded.isalpha():
+        return folded, ""
+    return _COUNTRY_NAMES.get(folded, ""), ""
+
+
+def parse_csv(text: str) -> tuple[list[dict[str, Any]], int]:
+    """Lit un export CSV (séparateur `,`, `;`, tabulation ou `|`, en-têtes FR/EN/ES/PT).
+
+    Retourne `(items, skipped)`. Si aucune colonne n'est reconnue, tente `parse_pasted`.
+    """
+    cleaned = (text or "").lstrip("\ufeff").strip()
+    if not cleaned:
+        return [], 0
+    delim = _detect_delimiter(cleaned)
+    rows = list(csv.reader(io.StringIO(cleaned), delimiter=delim))
+    if not rows:
+        return [], 0
+
+    header_map: dict[str, int] = {}
+    first = rows[0]
+    for idx, col in enumerate(first):
+        folded = _fold_header(col)
+        for field, aliases in _CSV_ALIASES.items():
+            if field not in header_map and folded in aliases:
+                header_map[field] = idx
+                break
+
+    if not header_map or not ({"website", "email", "name"} & set(header_map)):
+        # Pas d'en-tête reconnu : on essaie le parseur de lignes collées.
+        pasted = parse_pasted(cleaned)
+        if pasted:
+            return pasted, max(0, len([r for r in rows if any(c.strip() for c in r)]) - len(pasted))
+        return [], len(rows)
+
+    def cell(row: list[str], field: str) -> str:
+        idx = header_map.get(field)
+        if idx is None or idx >= len(row):
+            return ""
+        return (row[idx] or "").strip()
+
+    out: list[dict[str, Any]] = []
+    skipped = 0
+    seen_hosts: set[str] = set()
+    seen_emails: set[str] = set()
+
+    for row in rows[1:]:
+        if not any((c or "").strip() for c in row):
+            continue
+        raw_site = cell(row, "website")
+        website = ""
+        hk = ""
+        if raw_site:
+            try:
+                website, _ = normalize_url(re.sub(r"\s+", "", raw_site))
+                hk = site_key(website)
+            except ValueError:
+                website = ""
+        email = normalize_email(cell(row, "email"))
+        name = cell(row, "name") or hk
+        if not website and not (name and email):
+            skipped += 1
+            continue
+        if (hk and hk in seen_hosts) or (email and email in seen_emails):
+            skipped += 1
+            continue
+        if hk:
+            seen_hosts.add(hk)
+        if email:
+            seen_emails.add(email)
+
+        country, implied_region = _norm_country(cell(row, "country"))
+        region = cell(row, "region") or implied_region
+        item: dict[str, Any] = {
+            "name": name[:120],
+            "website": website,
+            "host_key": hk,
+            "email": email,
+            "phone": cell(row, "phone")[:80],
+            "trade": cell(row, "trade")[:80],
+            "place": cell(row, "place")[:100],
+            "address": cell(row, "address")[:160],
+            "source_url": cell(row, "source_url")[:500],
+            "notes": cell(row, "notes")[:1000],
+            "osm_ref": "",
+            "origin": "csv",
+        }
+        if country:
+            item["country"] = country
+            if region:
+                it_lang, it_loc = message_locale(country, region)
+            else:
+                it_lang, it_loc = message_locale(country, "")
+            item["lang"] = it_lang
+            item["locale"] = it_loc
+        out.append(item)
+    return out, skipped

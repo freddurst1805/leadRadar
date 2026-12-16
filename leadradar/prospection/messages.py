@@ -12,6 +12,51 @@ log = logging.getLogger("leadradar.prospection.messages")
 
 LANGS = ("fr", "pt", "es", "en")
 LANG_NAMES = {"fr": "français", "pt": "portugais du Brésil, naturel", "es": "espagnol", "en": "anglais"}
+DEFAULT_LOCALE = {"fr": "fr-FR", "pt": "pt-BR", "es": "es-ES", "en": "en"}
+
+LOCALE_OPTIONS: tuple[dict[str, str], ...] = (
+    {"id": "fr-FR", "lang": "fr", "label": "FR · France", "short": "FR"},
+    {"id": "fr-CH", "lang": "fr", "label": "FR · Suisse romande", "short": "FR-CH"},
+    {"id": "fr-BE", "lang": "fr", "label": "FR · Belgique", "short": "FR-BE"},
+    {"id": "fr-CA", "lang": "fr", "label": "FR · Québec", "short": "FR-CA"},
+    {"id": "pt-BR", "lang": "pt", "label": "PT · Brésil", "short": "PT-BR"},
+    {"id": "pt-PT", "lang": "pt", "label": "PT · Portugal", "short": "PT-PT"},
+    {"id": "es-ES", "lang": "es", "label": "ES · Espagne", "short": "ES"},
+    {"id": "es-LATAM", "lang": "es", "label": "ES · Amérique latine", "short": "ES-LA"},
+    {"id": "en", "lang": "en", "label": "EN · Anglais", "short": "EN"},
+)
+LOCALES = tuple(o["id"] for o in LOCALE_OPTIONS)
+
+LOCALE_PROMPT_NAMES: dict[str, str] = {
+    "fr-FR": "français (France), naturel et professionnel",
+    "fr-CH": "français (Suisse romande), sobre, poli et professionnel",
+    "fr-BE": "français (Belgique), naturel et professionnel",
+    "fr-CA": "français (Québec), naturel et professionnel (évite les tournures trop parisiennes ; « courriel » plutôt qu'« e-mail »)",
+    "pt-BR": "portugais du Brésil, naturel",
+    "pt-PT": "portugais européen (Portugal), naturel, vouvoiement professionnel, sans brésilianismes (telemóvel, alojamento, sénior, loja online, corrigir)",
+    "es-ES": "espagnol d'Espagne, naturel et professionnel (móvil, sitio web, tienda online, correo electrónico)",
+    "es-LATAM": "espagnol d'Amérique latine (Chili / Cône Sud), naturel et professionnel (celular, sitio web, tienda en línea, trato de usted/ustedes)",
+    "en": "anglais, naturel et professionnel",
+}
+
+
+def resolve_locale(lang: str = "", locale: str = "") -> tuple[str, str]:
+    """Normalise `(lang, locale)` vers un couple valide."""
+    loc = (locale or "").strip()
+    if loc in LOCALES:
+        return loc.split("-", 1)[0], loc
+    base = (lang or "").strip().lower()
+    if base in LOCALES:
+        return base.split("-", 1)[0], base
+    if base not in LANGS:
+        base = "fr"
+    return base, DEFAULT_LOCALE[base]
+
+
+def _pick(table: dict[str, str], lang: str, locale: str, overrides: dict[str, str] | None = None) -> str:
+    if overrides and locale in overrides:
+        return overrides[locale]
+    return table.get(lang, table["fr"])
 
 # Défauts trop mineurs pour ouvrir un message à eux seuls.
 WEAK_CODES = {"no_title", "no_description", "mixed_content", "stale_copyright", "no_https_redirect"}
@@ -262,14 +307,91 @@ COMMISSION = {
     "en": ", or on its commission on every booking",
 }
 
+# Surcharges régionales : seules les formulations qui diffèrent vraiment de la langue de base.
+PHRASES_LOCALE: dict[str, dict[str, str]] = {
+    "cert_expired": {
+        "es-LATAM": "su certificado de seguridad venció{since}: los navegadores muestran un aviso de « sitio no seguro » a sus visitantes antes de que vean la página",
+    },
+    "cert_expiring": {
+        "es-LATAM": "su certificado de seguridad vence en {days} día(s): si no se renueva, los navegadores mostrarán un aviso a sus visitantes",
+    },
+    "no_https": {
+        "pt-PT": "não tem ligação segura: os navegadores mostram « Não seguro » junto ao endereço",
+    },
+    "no_https_redirect": {
+        "pt-PT": "a versão antiga sem segurança continua acessível, sem redirecionamento automático para a versão segura",
+    },
+    "not_mobile": {
+        "pt-PT": "não está adaptado a telemóveis: é preciso fazer zoom para ler, quando hoje muitos visitantes chegam pelo telemóvel",
+        "es-LATAM": "no está adaptado a celulares: hay que hacer zoom para leer, y hoy muchos visitantes llegan desde el teléfono",
+    },
+    "php_errors": {
+        "pt-PT": "surgem mensagens de erro técnicas no meio da página",
+    },
+    "db_error": {
+        "pt-PT": "apresenta um erro de base de dados em vez da página inicial",
+    },
+    "placeholder": {
+        "pt-PT": "a página inicial está vazia ou apresenta uma página predefinida",
+    },
+    "unreachable": {
+        "pt-PT": "deixou de responder: a página não abre",
+    },
+    "cms_outdated": {
+        "pt-PT": "utiliza uma versão antiga do {cms} ({version}{latest}): as atualizações deixaram de ser feitas, o que o expõe a falhas já conhecidas",
+    },
+    "mixed_content": {
+        "pt-PT": "algumas imagens não são carregadas de forma segura, o que pode fazer desaparecer o cadeado do navegador",
+    },
+    "no_title": {
+        "pt-PT": "a página não tem título, nem no separador do navegador nem no Google",
+    },
+}
 
-def defect_phrase(defect: dict[str, Any], lang: str) -> str:
+TEMPLATES_LOCALE: dict[str, dict[str, str]] = {
+    "defects": {
+        "pt-PT": "Olá,\n\nAo visitar o site de {name}, notei que {first}.{second}\n\nSou programador web independente. Posso corrigir isto rapidamente e também proponho um plano de manutenção (atualizações, cópias de segurança, segurança) para evitar que este tipo de problema volte a acontecer.\n\nGostaria que lhe enviasse os detalhes?",
+    },
+    "social_only": {
+        "pt-PT": "Olá,\n\nAo procurar {name} na internet, vi que ainda não têm um site próprio, apenas uma página no {platform}.\n\nSou programador web independente. Crio sites simples para empresas a um valor acessível{price}, e depois trato de tudo por uma mensalidade reduzida{monthly}: alojamento, atualizações, cópias de segurança e pequenas alterações. A fidelização é de um ano, e trabalhos maiores (nova página, remodelação) são orçamentados à parte, apenas se precisarem. Os clientes encontram-vos no Google e deixam de depender de uma plataforma{commission}.\n\nGostaria que lhe mostrasse um exemplo?",
+    },
+    "no_site": {
+        "pt-PT": "Olá,\n\nAo procurar {name} na internet, não encontrei um site em vosso nome.\n\nSou programador web independente. Crio sites simples para empresas a um valor acessível{price}, e depois trato de tudo por uma mensalidade reduzida{monthly}: alojamento, atualizações, cópias de segurança e pequenas alterações. A fidelização é de um ano, e trabalhos maiores (nova página, remodelação) são orçamentados à parte, apenas se precisarem.\n\nGostaria que lhe mostrasse um exemplo?",
+    },
+}
+
+AGENCY_TEMPLATES_LOCALE: dict[str, str] = {
+    "fr-CA": "Bonjour,\n\n{hook}\n\nJe suis développeur web senior indépendant, avec 20 ans de métier : WordPress et WooCommerce d'abord, mais aussi PHP, JavaScript, SEO technique, sécurité et performance. Je travaille en marque blanche pour des agences, quand la charge déborde ou qu'un projet demande du sur-mesure : thème ou extension spécifique, site à réparer, à sécuriser ou à accélérer.\n\nJe suis francophone, basé en Amérique du Sud (UTC-3, à 1 ou 2 heures d'écart avec le Québec). Mes réalisations sont sur mon site.\n\nVous arrive-t-il d'avoir besoin de ce type de renfort ?",
+    "pt-PT": "Olá,\n\n{hook}\n\nSou programador web sénior independente, com 20 anos de experiência: WordPress e WooCommerce em primeiro lugar, mas também PHP, JavaScript, SEO técnico, segurança e desempenho. Trabalho em marca branca para agências quando a carga aumenta ou um projeto exige desenvolvimento à medida: tema ou plugin específico, site para corrigir, proteger ou acelerar.\n\nSou francês, baseado na América do Sul, e trabalho em horário de expediente europeu. Os meus trabalhos estão no meu site.\n\nCostumam precisar deste tipo de reforço?",
+    "es-ES": "Hola,\n\n{hook}\n\nSoy desarrollador web senior independiente, con 20 años de experiencia: WordPress y WooCommerce ante todo, pero también PHP, JavaScript, SEO técnico, seguridad y rendimiento. Trabajo en marca blanca para agencias cuando la carga de trabajo se desborda o un proyecto necesita algo a medida: un tema o plugin específico, una web que reparar, asegurar o acelerar.\n\nSoy francés, vivo en Sudamérica y trabajo en horario de oficina europeo. Mis trabajos están en mi web.\n\n¿Les sería útil contar con este tipo de apoyo?",
+}
+
+AGENCY_HOOKS_LOCALE: dict[str, dict[str, str]] = {
+    "wp_own": {"pt-PT": "Vi que o site da {name} funciona em WordPress, que também é a minha ferramenta principal."},
+    "shop": {
+        "pt-PT": "Vi que a {name} desenvolve lojas online.",
+        "es-ES": "Vi que {name} trabaja con tiendas online.",
+    },
+    "default": {"pt-PT": "Conheci a {name} ao procurar agências web com quem colaborar."},
+}
+
+SUBJECTS_LOCALE: dict[str, dict[str, str]] = {
+    "defects": {"pt-PT": "{name}: um problema no vosso site"},
+    "new_site": {"pt-PT": "{name}: um site próprio"},
+    "agency_wp": {"pt-PT": "Programador WordPress sénior em reforço para a {name}"},
+    "agency": {"pt-PT": "Programador web sénior em reforço para a {name}"},
+}
+
+
+def defect_phrase(defect: dict[str, Any], lang: str, locale: str = "") -> str:
     """Phrase décrivant un défaut dans la langue demandée (vide si le défaut n'a pas de formulation)."""
-    table = PHRASES.get(defect.get("code") or "")
+    code = defect.get("code") or ""
+    table = PHRASES.get(code)
     if not table:
         return ""
+    lang, locale = resolve_locale(lang, locale)
     p = dict(defect.get("params") or {})
-    since = SINCE[lang].format(n=p["days"]) if defect["code"] == "cert_expired" and p.get("days") else ""
+    since = SINCE[lang].format(n=p["days"]) if code == "cert_expired" and p.get("days") else ""
     latest = LATEST[lang].format(v=p["latest"]) if p.get("latest") else ""
     seconds = p.get("seconds", "")
     if isinstance(seconds, float):
@@ -278,7 +400,7 @@ def defect_phrase(defect: dict[str, Any], lang: str) -> str:
         "since": since, "latest": latest, "days": p.get("days", ""), "status": p.get("status", ""),
         "cms": p.get("cms", ""), "version": p.get("version", ""), "seconds": seconds, "year": p.get("year", ""),
     }
-    text = table.get(lang, table["fr"]).format(**values)
+    text = _pick(table, lang, locale, PHRASES_LOCALE.get(code)).format(**values)
     # Accord du pluriel : « 1 jour », « 267 jours » (les modèles écrivent « jour(s) »).
     return text.replace("(s)", "" if p.get("days") == 1 else "s")
 
@@ -291,16 +413,16 @@ def pick_defects(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ordered[:2]
 
 
-def subject_line(prospect: dict[str, Any], lang: str) -> str:
+def subject_line(prospect: dict[str, Any], lang: str, locale: str = "") -> str:
     """Objet proposé pour l'e-mail."""
-    lang = lang if lang in LANGS else "fr"
+    lang, locale = resolve_locale(lang, locale or prospect.get("locale") or "")
     name = prospect.get("name") or prospect.get("host_key") or ""
     kind = prospect.get("kind") or "site"
     if kind in AGENCY_KINDS:
         key = "agency_wp" if agency_hook_key(prospect) in ("wp_text", "wp_own") else "agency"
     else:
         key = "new_site" if kind in ("presence_only", "no_site") else "defects"
-    return SUBJECTS[key][lang].format(name=name)
+    return _pick(SUBJECTS[key], lang, locale, SUBJECTS_LOCALE.get(key)).format(name=name)
 
 
 def _price_slots(prices: dict[str, str] | None, lang: str) -> dict[str, str]:
@@ -309,9 +431,9 @@ def _price_slots(prices: dict[str, str] | None, lang: str) -> dict[str, str]:
     return {"price": f" ({site})" if site else "", "monthly": MONTHLY[lang].format(v=monthly) if monthly else ""}
 
 
-def template_message(prospect: dict[str, Any], lang: str, signature: str = "", prices: dict[str, str] | None = None) -> str:
+def template_message(prospect: dict[str, Any], lang: str, signature: str = "", prices: dict[str, str] | None = None, locale: str = "") -> str:
     """Message à partir du modèle fixe. Vide quand il n'y a rien de sérieux à signaler."""
-    lang = lang if lang in LANGS else "fr"
+    lang, locale = resolve_locale(lang, locale or prospect.get("locale") or "")
     slots = _price_slots(prices, lang)
     name = prospect.get("name") or prospect.get("host_key") or ""
     kind = prospect.get("kind") or "site"
@@ -324,25 +446,26 @@ def template_message(prospect: dict[str, Any], lang: str, signature: str = "", p
         in_text = name
         if lang == "fr" and name.lower().startswith("agence "):
             in_text = "l'" + name  # « que l'Agence KN », plutôt que « qu'Agence KN »
-        hook = AGENCY_HOOKS[agency_hook_key(prospect)][lang].format(name=in_text)
+        hkey = agency_hook_key(prospect)
+        hook = _pick(AGENCY_HOOKS[hkey], lang, locale, AGENCY_HOOKS_LOCALE.get(hkey)).format(name=in_text)
         if lang == "fr":  # « que Amen » → « qu'Amen », « de Ekino » → « d'Ekino »
             hook = re.sub(r"\b(qu|d)e (?=[AEIOUYÉÈÊÀÂÎÔaeiouyéèêàâîô])", r"\1'", hook)
             hook = re.sub(r"\bde Le ", "du ", hook)  # « le site du Studio Culotté »
             hook = re.sub(r"\bde Les ", "des ", hook)  # « le site des éleveurs de marques »
-        body = AGENCY_TEMPLATES[lang].format(hook=hook)
+        body = _pick(AGENCY_TEMPLATES, lang, locale, AGENCY_TEMPLATES_LOCALE).format(hook=hook)
     elif kind == "presence_only":
         platform = audit.get("platform") or "internet"
         commission = COMMISSION[lang] if platform in BOOKING_PLATFORMS else ""
-        body = TEMPLATES["social_only"][lang].format(name=name, platform=platform, commission=commission, **slots)
+        body = _pick(TEMPLATES["social_only"], lang, locale, TEMPLATES_LOCALE.get("social_only")).format(name=name, platform=platform, commission=commission, **slots)
     elif kind == "no_site":
-        body = TEMPLATES["no_site"][lang].format(name=name, **slots)
+        body = _pick(TEMPLATES["no_site"], lang, locale, TEMPLATES_LOCALE.get("no_site")).format(name=name, **slots)
     else:
         chosen = pick_defects(defects)
         if not chosen:
             return ""
-        first = defect_phrase(chosen[0], lang)
-        second = TEMPLATES["second"][lang].format(second=defect_phrase(chosen[1], lang)) if len(chosen) > 1 else ""
-        body = TEMPLATES["defects"][lang].format(name=name, first=first, second=second)
+        first = defect_phrase(chosen[0], lang, locale)
+        second = TEMPLATES["second"][lang].format(second=defect_phrase(chosen[1], lang, locale)) if len(chosen) > 1 else ""
+        body = _pick(TEMPLATES["defects"], lang, locale, TEMPLATES_LOCALE.get("defects")).format(name=name, first=first, second=second)
         if lang == "fr":
             body = body.replace(" que il ", " qu'il ")  # élision devant « il tourne », « il n'a pas »…
     sig = (signature or "").strip()
@@ -350,9 +473,9 @@ def template_message(prospect: dict[str, Any], lang: str, signature: str = "", p
 
 
 def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str = "", profile: str = "",
-               prices: dict[str, str] | None = None) -> str:
+               prices: dict[str, str] | None = None, locale: str = "") -> str:
     """Message rédigé par l'agent local (client compatible OpenAI de LeadRadar). Lève en cas d'échec."""
-    lang = lang if lang in LANGS else "fr"
+    lang, locale = resolve_locale(lang, locale or prospect.get("locale") or "")
     kind = prospect.get("kind") or "site"
     audit = prospect.get("audit") or {}
     defects = prospect.get("defects") or []
@@ -370,7 +493,7 @@ def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str 
     if kind in AGENCY_KINDS:
         if kind == "not_agency":
             raise ValueError("Ce n'est pas une agence web")
-        return _ai_agency_message(client, prospect, lang, signature, profile)
+        return _ai_agency_message(client, prospect, lang, signature, profile, locale=locale)
     if kind == "presence_only":
         situation = f"Le commerce n'a pas de site à lui, seulement une page {audit.get('platform') or 'sur une plateforme'}."
         offer = new_site_offer
@@ -399,7 +522,7 @@ def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str 
         "Retourne uniquement le texte du message."
     )
     user = (
-        f"Langue du message : {LANG_NAMES[lang]}\n"
+        f"Langue du message : {LOCALE_PROMPT_NAMES.get(locale, LANG_NAMES[lang])}\n"
         f"Commerce : {prospect.get('name')}\n"
         f"Activité : {prospect.get('trade') or 'non précisée'}\n"
         f"Lieu : {prospect.get('place') or 'non précisé'}\n"
@@ -417,9 +540,17 @@ def ai_message(client: Any, prospect: dict[str, Any], lang: str, signature: str 
     return text + ("\n\n" + sig if sig else "")
 
 
-def _ai_agency_message(client: Any, prospect: dict[str, Any], lang: str, signature: str, profile: str) -> str:
+def _ai_agency_message(client: Any, prospect: dict[str, Any], lang: str, signature: str, profile: str, locale: str = "") -> str:
     """Message à une agence web, rédigé par l'agent local à partir de ce que son site montre."""
+    lang, locale = resolve_locale(lang, locale or prospect.get("locale") or "")
     info = (prospect.get("audit") or {}).get("agency") or {}
+    tz_note = (
+        "- Il est francophone, basé en Amérique du Sud (UTC-3, à 1 ou 2 heures d'écart avec le Québec).\n"
+        if locale == "fr-CA"
+        else "- Il est français, basé en Amérique du Sud (UTC-3).\n"
+        if locale in ("pt-BR", "es-LATAM")
+        else "- Il est français, basé en Amérique du Sud, et travaille aux heures de bureau européennes.\n"
+    )
     system = (
         "Tu rédiges un premier e-mail d'un développeur web senior indépendant à une agence web qui ne l'attend pas. "
         "Il propose ses services en marque blanche (renfort quand la charge déborde, développements sur mesure). "
@@ -427,14 +558,14 @@ def _ai_agency_message(client: Any, prospect: dict[str, Any], lang: str, signatu
         "Règles strictes :\n"
         "- 70 à 120 mots, sans titre, sans liste à puces, sans émoji.\n"
         "- Une phrase d'accroche qui ne cite que les faits fournis sur l'agence, puis qui il est, ce qu'il propose.\n"
-        "- Il est français, basé en Amérique du Sud, et travaille aux heures de bureau européennes.\n"
+        f"{tz_note}"
         "- N'invente ni client, ni chiffre, ni prix, ni délai.\n"
         "- Termine par UNE seule question simple.\n"
         "- N'ajoute pas de signature : elle sera ajoutée après.\n"
         "Retourne uniquement le texte du message."
     )
     user = (
-        f"Langue du message : {LANG_NAMES[lang]}\n"
+        f"Langue du message : {LOCALE_PROMPT_NAMES.get(locale, LANG_NAMES[lang])}\n"
         f"Agence : {prospect.get('name')}\n"
         f"Ce que son site montre : {', '.join(info.get('specialties') or []) or 'rien de précis'}\n"
         f"Son propre site est fait avec : {info.get('own_cms') or 'inconnu'}\n"

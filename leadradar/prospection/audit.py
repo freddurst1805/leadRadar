@@ -718,6 +718,7 @@ def audit_site(raw_url: str, deep_contacts: bool = True) -> dict[str, Any]:
         defects.append(_defect("stale_copyright", 1, f"Le bas de page affiche encore {max(years)}.", year=max(years)))
 
     contacts = extract_contacts(html_text, page.final_url)
+    contacts["email_source_url"] = page.final_url if contacts["emails"] else ""
     if deep_contacts and not contacts["emails"]:
         for extra in (contacts["contact_page"], contacts["legal_page"]):
             if not extra:
@@ -725,9 +726,12 @@ def audit_site(raw_url: str, deep_contacts: bool = True) -> dict[str, Any]:
             sub = fetch_page(extra, verify=(tls["state"] == "ok"), timeout=8)
             if sub.error:
                 continue
-            more = extract_contacts(sub.html, sub.final_url or extra)
+            sub_url = sub.final_url or extra
+            more = extract_contacts(sub.html, sub_url)
             for key in ("emails", "phones", "whatsapp"):
                 contacts[key] = list(dict.fromkeys(contacts[key] + more[key]))[:5]
+            if more["emails"] and not contacts["email_source_url"]:
+                contacts["email_source_url"] = sub_url
             if contacts["emails"]:
                 break
     result["contacts"] = contacts

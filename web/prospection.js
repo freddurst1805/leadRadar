@@ -8,7 +8,28 @@
   if (!root) return;
 
   const SEVERITY_LABEL = { 3: "Visible par les visiteurs", 2: "Sérieux", 1: "À améliorer" };
-  const LANG_LABEL = { fr: "FR", pt: "PT", es: "ES", en: "EN" };
+  const EMAIL_STATUS = {
+    ok: { label: "MX OK", cls: "px-em-ok", title: "Serveur mail (MX) présent pour ce domaine" },
+    no_mx: { label: "MX invalide", cls: "px-em-bad", title: "Domaine inexistant ou sans serveur mail (risque élevé de rebond)" },
+    invalid: { label: "Invalide", cls: "px-em-bad", title: "Adresse e-mail mal formée" },
+    disposable: { label: "Jetable", cls: "px-em-bad", title: "Domaine d'adresse jetable" },
+    suppressed: { label: "Exclu", cls: "px-em-bad", title: "Présent dans la liste d'exclusion" },
+    error: { label: "MX ?", cls: "px-em-wait", title: "Vérification DNS temporairement en échec" },
+  };
+  const REASON_LABEL = { opt_out: "Refus (opt-out)", bounce: "Rebond (bounce)", client: "Déjà client", manual: "Manuel" };
+  const OM_STATUS = {
+    draft: { label: "Brouillon", cls: "px-jst" },
+    approved: { label: "Approuvé", cls: "px-jst px-jst-pending" },
+    pending_prev: { label: "Après préc.", cls: "px-jst" },
+    sent: { label: "Envoyé", cls: "px-jst px-jst-done" },
+    imap_draft: { label: "Brouillon IMAP", cls: "px-jst px-jst-running" },
+    failed: { label: "Échec", cls: "px-jst px-jst-failed" },
+    cancelled: { label: "Annulé", cls: "px-jst" },
+  };
+  const EV_LABEL = {
+    approved: "Approuvé", sent: "Envoyé", imap_draft: "Brouillon IMAP", failed: "Échec",
+    replied: "Réponse", bounced: "Rebond", opt_out: "Opt-out", cancelled: "Annulé",
+  };
   const TABS = [
     { id: "active", label: "Tous" },
     { id: "new", label: "À trier" },
@@ -30,7 +51,17 @@
     detail: null,
     mode: "search",
     searches: [],
-    filters: { status: "active", campaign: "", min: 0, q: "" },
+    suppressions: [],
+    playbooks: [],
+    editPbId: null,
+    jobs: [],
+    queue: { pending: 0, paused: 0, running: 0 },
+    outreach: null,
+    valOpen: false,
+    valItems: [],
+    valIdx: 0,
+    seqStep: 1,
+    filters: { status: "active", campaign: "", min: 0, email: "", ai: "", q: "" },
     timer: null,
     wasRunning: false,
     saveTimer: null,
@@ -95,6 +126,12 @@
 
   function renderShell() {
     const trades = (st.meta?.trades || []).map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join("");
+    const localeOpts = (st.meta?.locales || [{ id: "fr-FR", lang: "fr", label: "FR · France", short: "FR" }])
+      .map((l) => `<option value="${esc(l.id)}">${esc(l.label)}</option>`).join("");
+    const nafOpts = (st.meta?.naf_presets || [{ id: "agences", label: "Agences web & digitales" }])
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("") +
+      `<option value="custom">Codes NAF libres…</option>`;
+    const gpKeySet = !!st.meta?.settings?.google_places_key_set;
     root.innerHTML = `
       <div class="px">
         <section class="px-finder">
@@ -105,8 +142,10 @@
             </div>
             <div class="px-modes" role="tablist">
               <button class="px-mode active" data-mode="search">Par métier et ville</button>
+              <button class="px-mode" data-mode="agencies">Entreprises (FR · NAF)</button>
+              <button class="px-mode" data-mode="places">Google Places (tous pays)</button>
+              <button class="px-mode" data-mode="csv">Importer un CSV</button>
               <button class="px-mode" data-mode="urls">Coller des adresses</button>
-              <button class="px-mode" data-mode="agencies">Agences web (France)</button>
             </div>
           </div>
 
@@ -124,6 +163,7 @@
               <span>Inclure ceux sans site connu</span>
             </label>
             <button class="btn btn-primary" type="submit" id="px-go-search">Chercher et diagnostiquer</button>
+            <p class="muted small px-form-note">Registres officiels gratuits interrogés automatiquement selon le pays : <strong>Atout France</strong> (FR), <strong>Turismo de Portugal</strong> (PT, avec e-mails), <strong>SIT Québec</strong> (QC, avec e-mails), <strong>Cadastur</strong> (BR) + <strong>OpenStreetMap</strong> (tous pays).</p>
           </form>
 
           <form class="px-form px-form-urls hidden" id="px-form-urls">
@@ -137,27 +177,82 @@
                 <input type="text" id="px-label" placeholder="Pousadas Búzios" />
               </label>
               <label class="px-field">
-                <span>Langue des messages</span>
-                <select id="px-urls-lang">
-                  <option value="fr">Français</option><option value="pt">Portugais</option>
-                  <option value="es">Espagnol</option><option value="en">Anglais</option>
-                </select>
+                <span>Langue et variante</span>
+                <select id="px-urls-locale">${localeOpts}</select>
               </label>
               <button class="btn btn-primary" type="submit">Diagnostiquer</button>
             </div>
           </form>
 
+          <form class="px-form px-form-urls hidden" id="px-form-csv">
+            <div class="px-field px-grow">
+              <span class="px-sig-head">Fichier ou texte CSV
+                <input type="file" id="px-csv-file" accept=".csv,.tsv,.txt,text/csv,text/plain" />
+              </span>
+              <textarea id="px-csv-text" rows="4" placeholder="nom;site;email;ville;pays;metier&#10;Hôtel du Lac;hotel-du-lac.ch;info@hotel-du-lac.ch;Genève;Suisse;Hôtel"></textarea>
+              <span class="muted small">Séparateur auto-détecté (<code>,</code> <code>;</code> tab). Colonnes reconnues (FR/EN/ES/PT) : nom, site, email, téléphone, métier, ville, pays, canton/région, adresse, source, notes.</span>
+            </div>
+            <div class="px-urls-side">
+              <label class="px-field">
+                <span>Nom de la liste</span>
+                <input type="text" id="px-csv-label" placeholder="Hôtels Suisse romande" />
+              </label>
+              <label class="px-field">
+                <span>Variante par défaut</span>
+                <select id="px-csv-locale">${localeOpts}</select>
+              </label>
+              <label class="px-check" style="padding-bottom:0">
+                <input type="checkbox" id="px-csv-audit" checked />
+                <span>Diagnostiquer les sites</span>
+              </label>
+              <button class="btn btn-primary" type="submit">Importer</button>
+            </div>
+          </form>
+
           <form class="px-form hidden" id="px-form-agencies">
+            <label class="px-field px-grow">
+              <span>Secteur (codes NAF)</span>
+              <select id="px-naf-preset">${nafOpts}</select>
+            </label>
+            <label class="px-field hidden" id="px-naf-custom-wrap" title="Codes NAF séparés par des virgules">
+              <span>Codes NAF</span>
+              <input type="text" id="px-naf-custom" placeholder="47.91A, 11.02B" autocomplete="off" />
+            </label>
             <label class="px-field px-grow" title="Un ou plusieurs numéros de département, séparés par des virgules">
               <span>Départements</span>
               <input type="text" id="px-depts" placeholder="69, 13, 33" autocomplete="off" />
             </label>
-            <label class="px-check" title="Les entreprises sans salarié sont souvent des freelances qui se présentent comme une agence.">
+            <label class="px-check" title="Inclut les sociétés sans salarié déclaré (les entreprises individuelles et opt-out restent écartées).">
               <input type="checkbox" id="px-solo" />
-              <span>Inclure les agences sans salarié</span>
+              <span>Inclure sans salarié</span>
             </label>
-            <button class="btn btn-primary" type="submit">Chercher les agences</button>
-            <p class="muted small px-form-note">Registre officiel des entreprises, puis le site de chacune (vérifié par son numéro SIREN) et son e-mail. Les entreprises qui ont refusé la prospection au registre ne sont jamais retenues. Chaque passage examine 250 entreprises par département et reprend là où le précédent s'est arrêté.</p>
+            <button class="btn btn-primary" type="submit">Chercher au registre</button>
+            <p class="muted small px-form-note">API officielle « Recherche d'entreprises » (Sirene/RNE, gratuite, sans clé), puis recherche et vérification du site par SIREN. Les entreprises opposées à la prospection ne sont jamais retenues. Chaque passage examine 250 entreprises par département et reprend où le précédent s'est arrêté.</p>
+          </form>
+
+          <form class="px-form hidden" id="px-form-places">
+            <label class="px-field px-grow">
+              <span>Recherche (métier + ville / pays)</span>
+              <input type="text" id="px-gp-query" placeholder="boutique hotel Porto, agence web Genève, domaine viticole Valais, hotel Valparaíso…" autocomplete="off" />
+            </label>
+            <label class="px-field">
+              <span>Max</span>
+              <select id="px-gp-max"><option value="20">20</option><option value="40">40</option><option value="60" selected>60</option></select>
+            </label>
+            <label class="px-field">
+              <span>Playbook</span>
+              <select id="px-gp-pb"></select>
+            </label>
+            <label class="px-check">
+              <input type="checkbox" id="px-gp-nosite" />
+              <span>Inclure sans site</span>
+            </label>
+            <button class="btn btn-primary" type="submit">Chercher (Google Places)</button>
+            <div class="px-form-note px-gp-keybar">
+              <input type="password" id="px-gp-key" autocomplete="new-password" placeholder="${gpKeySet ? "Clé Google Places enregistrée (••••••••)" : "Clé Google Places API (New) — requise pour ce mode"}" />
+              <button class="btn btn-secondary btn-sm" id="px-gp-key-save" type="button">Enregistrer la clé</button>
+              <span class="muted small">Établissements <code>OPERATIONAL</code> uniquement, site officiel, téléphone, note et lien Google Maps (tous pays).</span>
+            </div>
           </form>
 
           <div class="px-job hidden" id="px-job">
@@ -195,6 +290,104 @@
               <button class="btn btn-secondary btn-sm" id="px-signature-save" type="button">Enregistrer</button>
             </div>
           </details>
+
+          <details class="px-settings px-hygiene" id="px-hygiene">
+            <summary class="px-hygiene-summary">Hygiène &amp; liste d'exclusion <span class="px-pill" id="px-sup-count">0</span> <span class="px-pill px-pill-warn hidden" id="px-mx-pill"></span></summary>
+            <div class="px-hygiene-body">
+              <div class="px-hygiene-bar">
+                <input type="text" id="px-sup-val" placeholder="email@domaine.com ou domaine.com" />
+                <select id="px-sup-reason">
+                  <option value="opt_out">Refus (opt-out)</option>
+                  <option value="bounce">Rebond (bounce)</option>
+                  <option value="client">Déjà client</option>
+                  <option value="manual">Manuel</option>
+                </select>
+                <button class="btn btn-secondary btn-sm" id="px-sup-add" type="button">Exclure</button>
+                <button class="btn btn-secondary btn-sm" id="px-mx-batch" type="button" title="Vérifie l'enregistrement DNS MX des prospects actifs non encore contrôlés">Vérifier les MX (0)</button>
+              </div>
+              <div class="px-sup-list" id="px-sup-list"></div>
+            </div>
+          </details>
+
+          <details class="px-settings px-hygiene" id="px-ai-panel">
+            <summary class="px-hygiene-summary">Playbooks, IA &amp; file de tâches <span class="px-pill" id="px-ai-done-pill">0 qualifiés</span> <span class="px-pill px-pill-warn hidden" id="px-ai-queue-pill"></span></summary>
+            <div class="px-ai-body">
+              <div class="px-ai-bar">
+                <select id="px-q-playbook" title="Playbook à appliquer"></select>
+                <select id="px-q-campaign" title="Campagne à qualifier"></select>
+                <label class="px-inline-field" title="Nombre maximal de prospects traités sur ce lot">
+                  <span>Lot</span>
+                  <input type="number" id="px-q-limit" min="1" max="200" value="20" />
+                </label>
+                <label class="px-check" style="padding-bottom:0" title="Démarre automatiquement llama-server (port 8083) si Ajean est éteint">
+                  <input type="checkbox" id="px-q-autostart" checked />
+                  <span>Auto-start IA</span>
+                </label>
+                <button class="btn btn-primary btn-sm" id="px-q-run" type="button">Qualifier avec l'IA</button>
+                <button class="btn btn-secondary btn-sm" id="px-q-crawl" type="button" title="Crawl 3–5 pages et signaux métier sans utiliser le GPU">Crawl seul (0 GPU)</button>
+              </div>
+              <div class="px-ai-bar px-nightly-bar">
+                <label class="px-check" style="padding-bottom:0" title="Enfile automatiquement la qualification IA juste après chaque recherche ou import CSV diagnostiqué">
+                  <input type="checkbox" id="px-auto-qualify" />
+                  <span>Qualifier auto après recherche</span>
+                </label>
+                <label class="px-check" style="padding-bottom:0">
+                  <input type="checkbox" id="px-n-enabled" />
+                  <span>Routine nocturne (<code>--nightly</code>)</span>
+                </label>
+                <label class="px-inline-field">
+                  <span>Max/nuit</span>
+                  <input type="number" id="px-n-limit" min="1" max="200" value="25" />
+                </label>
+                <label class="px-inline-field">
+                  <span>Note min</span>
+                  <input type="number" id="px-n-min" min="0" max="10" value="3" />
+                </label>
+                <button class="btn btn-secondary btn-sm" id="px-n-save" type="button">Enregistrer</button>
+              </div>
+              <div class="px-pb-wrap">
+                <div class="px-pb-chips" id="px-pb-chips"></div>
+                <div class="px-pb-editor hidden" id="px-pb-editor"></div>
+              </div>
+              <div class="px-jobs-list hidden" id="px-jobs-list"></div>
+            </div>
+          </details>
+
+          <details class="px-settings px-hygiene" id="px-mail-panel">
+            <summary class="px-hygiene-summary">Envoi, SMTP/IMAP &amp; séquences <span class="px-pill" id="px-mail-pill">0/15 · Pause</span> <span class="px-pill px-pill-warn hidden" id="px-val-pill"></span></summary>
+            <div class="px-ai-body">
+              <div class="px-mail-grid">
+                <label class="px-field"><span>Nom affiché</span><input type="text" id="px-m-name" placeholder="Prénom Nom" /></label>
+                <label class="px-field"><span>E-mail expéditeur</span><input type="text" id="px-m-from" placeholder="vous@exemple.com" /></label>
+                <label class="px-field"><span>Serveur SMTP</span><input type="text" id="px-m-smtp-h" placeholder="smtp.exemple.com" /></label>
+                <label class="px-field"><span>Port SMTP</span><input type="number" id="px-m-smtp-p" min="1" max="65535" /></label>
+                <label class="px-field"><span>Serveur IMAP</span><input type="text" id="px-m-imap-h" placeholder="imap.exemple.com" /></label>
+                <label class="px-field"><span>Port IMAP</span><input type="number" id="px-m-imap-p" min="1" max="65535" /></label>
+                <label class="px-field"><span>Identifiant</span><input type="text" id="px-m-user" placeholder="vous@exemple.com" /></label>
+                <label class="px-field"><span>Mot de passe</span><input type="password" id="px-m-pass" autocomplete="new-password" placeholder="Saisir le mot de passe" /></label>
+                <label class="px-field"><span>Dossier Brouillons</span><input type="text" id="px-m-drafts" /></label>
+                <label class="px-field"><span>Dossier Envoyés</span><input type="text" id="px-m-sent" /></label>
+              </div>
+              <div class="px-ai-bar px-nightly-bar">
+                <label class="px-check" style="padding-bottom:0" title="Active l'envoi automatique des séquences EXPLICITEMENT approuvées, dans le respect des quotas et fuseaux">
+                  <input type="checkbox" id="px-m-enabled" />
+                  <span>Activer l'envoi SMTP étalé</span>
+                </label>
+                <label class="px-inline-field"><span>Max/jour</span><input type="number" id="px-m-limit" min="1" max="100" /></label>
+                <label class="px-inline-field"><span>Écart min</span><input type="number" id="px-m-gmin" min="1" max="180" /></label>
+                <label class="px-inline-field"><span>max (min)</span><input type="number" id="px-m-gmax" min="1" max="240" /></label>
+                <label class="px-inline-field"><span>Heures</span><input type="number" id="px-m-hstart" min="0" max="23" /><span>–</span><input type="number" id="px-m-hend" min="1" max="24" /></label>
+                <label class="px-check" style="padding-bottom:0"><input type="checkbox" id="px-m-wk" /><span>Lun–Ven</span></label>
+              </div>
+              <div class="px-d-actions" style="margin-top:0">
+                <button class="btn btn-secondary btn-sm" id="px-m-save" type="button">Enregistrer</button>
+                <button class="btn btn-secondary btn-sm" id="px-m-test" type="button">Tester SMTP &amp; IMAP</button>
+                <button class="btn btn-secondary btn-sm" id="px-m-imap" type="button">Vérifier réponses IMAP</button>
+                <button class="btn btn-primary btn-sm" id="px-open-val-panel" type="button">File de validation (0)</button>
+                <span class="muted small" id="px-m-status"></span>
+              </div>
+            </div>
+          </details>
         </section>
 
         <details class="px-history" id="px-history" open>
@@ -205,17 +398,34 @@
         <div class="px-toolbar">
           <div class="px-tabs" id="px-tabs"></div>
           <div class="px-filters">
+            <button class="btn btn-secondary btn-sm" id="px-open-val" type="button" title="Passer en revue et approuver rapidement les séquences prêtes (raccourcis V / D / X / S)">File de validation (0)</button>
             <select id="px-campaign" title="Recherche"></select>
             <select id="px-min" title="Note minimale">
               <option value="0">Toutes les notes</option>
               <option value="4">Défaut sérieux (4 et plus)</option>
               <option value="7">Très prometteur (7 et plus)</option>
             </select>
-            <input type="text" id="px-q" placeholder="Chercher un nom…" />
+            <select id="px-email-filter" title="État de l'e-mail">
+              <option value="">Tous les e-mails</option>
+              <option value="ok">MX valide</option>
+              <option value="bad">MX invalide / exclu</option>
+              <option value="unchecked">Non vérifiés</option>
+              <option value="dup">Doublons e-mail</option>
+            </select>
+            <select id="px-ai-filter" title="Qualification IA">
+              <option value="">Toutes qualifs IA</option>
+              <option value="fit">Cibles IA (oui / à voir)</option>
+              <option value="yes">Cibles IA (oui)</option>
+              <option value="no">Hors cible IA</option>
+              <option value="pending">Non qualifiés IA</option>
+            </select>
+            <input type="text" id="px-q" placeholder="Chercher un nom ou e-mail…" />
           </div>
         </div>
 
-        <div class="px-split">
+        <section class="px-val hidden" id="px-val"></section>
+
+        <div class="px-split" id="px-split">
           <div class="px-list" id="px-list"></div>
           <aside class="px-detail" id="px-detail"></aside>
         </div>
@@ -226,6 +436,15 @@
     $("#px-signature").value = st.sigs[""];
     $("#px-site-price").value = st.meta?.settings?.site_price || "";
     $("#px-monthly-price").value = st.meta?.settings?.monthly_price || "";
+    st.playbooks = st.meta?.playbooks || [];
+    $("#px-auto-qualify").checked = (st.meta?.settings?.auto_qualify_after_search ?? "1") === "1";
+    $("#px-n-enabled").checked = (st.meta?.settings?.nightly_enabled ?? "1") === "1";
+    $("#px-n-limit").value = st.meta?.settings?.nightly_limit || "25";
+    $("#px-n-min").value = st.meta?.settings?.nightly_min_score || "3";
+    $("#px-q-autostart").checked = (st.meta?.settings?.nightly_autostart_ai ?? "1") === "1";
+    st.outreach = st.meta?.outreach || null;
+    fillMailSettings(st.meta?.settings || {});
+    renderPlaybooks();
     bindShell();
     renderDetail();
   }
@@ -237,19 +456,62 @@
         root.querySelectorAll(".px-mode").forEach((b) => b.classList.toggle("active", b === btn));
         $("#px-form-search").classList.toggle("hidden", st.mode !== "search");
         $("#px-form-urls").classList.toggle("hidden", st.mode !== "urls");
+        $("#px-form-csv").classList.toggle("hidden", st.mode !== "csv");
         $("#px-form-agencies").classList.toggle("hidden", st.mode !== "agencies");
+        $("#px-form-places").classList.toggle("hidden", st.mode !== "places");
       })
     );
+
+    $("#px-naf-preset").addEventListener("change", (e) => {
+      $("#px-naf-custom-wrap").classList.toggle("hidden", e.target.value !== "custom");
+    });
 
     $("#px-form-agencies").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await api("agencies", { method: "POST", body: { departments: $("#px-depts").value, include_solo: $("#px-solo").checked } });
+        await api("naf", {
+          method: "POST",
+          body: {
+            preset_id: $("#px-naf-preset").value,
+            naf_text: $("#px-naf-custom").value,
+            departments: $("#px-depts").value,
+            include_solo: $("#px-solo").checked,
+          },
+        });
         $("#px-result").classList.add("hidden");
         await refreshStatus();
       } catch (err) {
         toast(err.message, "err");
       }
+    });
+
+    $("#px-gp-key-save").addEventListener("click", async () => {
+      const val = $("#px-gp-key").value.trim();
+      if (!val) return toast("Saisis une clé Google Places API (New).", "err");
+      try {
+        const res = await api("settings", { method: "POST", body: { google_places_api_key: val } });
+        st.meta.settings = res.settings;
+        $("#px-gp-key").value = "";
+        $("#px-gp-key").placeholder = "Clé Google Places enregistrée (••••••••)";
+        toast("Clé Google Places enregistrée.", "ok");
+      } catch (err) { toast(err.message, "err"); }
+    });
+
+    $("#px-form-places").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("places", {
+          method: "POST",
+          body: {
+            query: $("#px-gp-query").value,
+            max_results: Number($("#px-gp-max").value || 60),
+            playbook_id: $("#px-gp-pb").value,
+            include_no_site: $("#px-gp-nosite").checked,
+          },
+        });
+        $("#px-result").classList.add("hidden");
+        await refreshStatus();
+      } catch (err) { toast(err.message, "err"); }
     });
 
     $("#px-form-search").addEventListener("submit", async (e) => {
@@ -266,8 +528,89 @@
     $("#px-form-urls").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await api("urls", { method: "POST", body: { text: $("#px-urls").value, lang: $("#px-urls-lang").value, label: $("#px-label").value } });
+        const locale = $("#px-urls-locale").value;
+        await api("urls", { method: "POST", body: { text: $("#px-urls").value, locale, lang: locale.split("-")[0], label: $("#px-label").value } });
         $("#px-result").classList.add("hidden");
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    $("#px-csv-file").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        $("#px-csv-text").value = String(reader.result || "");
+        if (!$("#px-csv-label").value.trim()) {
+          $("#px-csv-label").value = file.name.replace(/\.(csv|tsv|txt)$/i, "");
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    });
+
+    $("#px-form-csv").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const locale = $("#px-csv-locale").value;
+        await api("csv", {
+          method: "POST",
+          body: {
+            text: $("#px-csv-text").value,
+            locale,
+            lang: locale.split("-")[0],
+            label: $("#px-csv-label").value,
+            audit: $("#px-csv-audit").checked,
+          },
+        });
+        $("#px-result").classList.add("hidden");
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    $("#px-hygiene").addEventListener("toggle", (e) => {
+      if (e.target.open) loadSuppressions();
+    });
+
+    $("#px-sup-add").addEventListener("click", async () => {
+      const val = $("#px-sup-val").value.trim();
+      if (!val) return;
+      try {
+        const res = await api("suppressions", { method: "POST", body: { value: val, reason: $("#px-sup-reason").value } });
+        st.suppressions = res.suppressions;
+        $("#px-sup-val").value = "";
+        renderSuppressions();
+        toast(`Ajouté à la liste d'exclusion (${res.item.affected} fiche(s) mise(s) à jour).`, "ok");
+        await refreshStatus();
+        await loadList();
+        if (st.selectedId) selectProspect(st.selectedId);
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    $("#px-sup-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-unsup]");
+      if (!btn) return;
+      try {
+        const res = await api("suppressions/delete", { method: "POST", body: { value: btn.dataset.unsup } });
+        st.suppressions = res.suppressions;
+        renderSuppressions();
+        toast("Retiré de la liste d'exclusion.", "ok");
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    $("#px-mx-batch").addEventListener("click", async () => {
+      try {
+        await api("verify-emails", { method: "POST", body: {} });
+        $("#px-result").classList.add("hidden");
+        toast("Vérification DNS MX lancée en arrière-plan.");
         await refreshStatus();
       } catch (err) {
         toast(err.message, "err");
@@ -334,6 +677,131 @@
 
     $("#px-campaign").addEventListener("change", (e) => { st.filters.campaign = e.target.value; renderHistory(); loadList(); });
     $("#px-min").addEventListener("change", (e) => { st.filters.min = Number(e.target.value); loadList(); });
+    $("#px-email-filter").addEventListener("change", (e) => { st.filters.email = e.target.value; loadList(); });
+    $("#px-ai-filter").addEventListener("change", (e) => { st.filters.ai = e.target.value; loadList(); });
+
+    const runQualify = async (crawlOnly) => {
+      try {
+        await api("qualify", {
+          method: "POST",
+          body: {
+            playbook_id: $("#px-q-playbook").value,
+            campaign: $("#px-q-campaign").value,
+            limit: Number($("#px-q-limit").value || 20),
+            min_score: Number($("#px-n-min").value || 3),
+            allow_autostart: $("#px-q-autostart").checked,
+            crawl_only: crawlOnly,
+          },
+        });
+        $("#px-result").classList.add("hidden");
+        toast(crawlOnly ? "Crawl métier ajouté à la file." : "Qualification IA ajoutée à la file.");
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+    $("#px-q-run").addEventListener("click", () => runQualify(false));
+    $("#px-q-crawl").addEventListener("click", () => runQualify(true));
+
+    $("#px-n-save").addEventListener("click", async () => {
+      try {
+        const res = await api("settings", {
+          method: "POST",
+          body: {
+            auto_qualify_after_search: $("#px-auto-qualify").checked ? "1" : "0",
+            nightly_enabled: $("#px-n-enabled").checked ? "1" : "0",
+            nightly_limit: $("#px-n-limit").value,
+            nightly_min_score: $("#px-n-min").value,
+            nightly_autostart_ai: $("#px-q-autostart").checked ? "1" : "0",
+          },
+        });
+        st.meta.settings = res.settings;
+        toast("Réglages nocturnes enregistrés.", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    $("#px-pb-chips").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-pb]");
+      if (!btn) return;
+      const id = btn.dataset.pb;
+      st.editPbId = st.editPbId === id ? null : id;
+      renderPlaybooks();
+    });
+
+    $("#px-jobs-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-jact]");
+      if (!btn) return;
+      try {
+        await api(`jobs/${btn.dataset.jid}/${btn.dataset.jact}`, { method: "POST", body: {} });
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
+    $("#px-m-save").addEventListener("click", async () => {
+      try {
+        const res = await api("settings", {
+          method: "POST",
+          body: {
+            mail_enabled: $("#px-m-enabled").checked ? "1" : "0",
+            mail_from_name: $("#px-m-name").value,
+            mail_from_email: $("#px-m-from").value,
+            mail_smtp_host: $("#px-m-smtp-h").value,
+            mail_smtp_port: $("#px-m-smtp-p").value,
+            mail_imap_host: $("#px-m-imap-h").value,
+            mail_imap_port: $("#px-m-imap-p").value,
+            mail_username: $("#px-m-user").value,
+            mail_password: $("#px-m-pass").value,
+            mail_drafts_folder: $("#px-m-drafts").value,
+            mail_sent_folder: $("#px-m-sent").value,
+            mail_daily_limit: $("#px-m-limit").value,
+            mail_min_gap_min: $("#px-m-gmin").value,
+            mail_max_gap_min: $("#px-m-gmax").value,
+            mail_hour_start: $("#px-m-hstart").value,
+            mail_hour_end: $("#px-m-hend").value,
+            mail_weekdays_only: $("#px-m-wk").checked ? "1" : "0",
+          },
+        });
+        st.meta.settings = res.settings;
+        fillMailSettings(res.settings);
+        toast("Réglages SMTP/IMAP enregistrés.", "ok");
+        await refreshStatus();
+      } catch (err) { toast(err.message, "err"); }
+    });
+
+    $("#px-m-test").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      $("#px-m-status").textContent = "Test en cours…";
+      try {
+        const res = await api("outreach/test-mail", { method: "POST", body: {} });
+        const ok = res.smtp_ok && res.imap_ok;
+        $("#px-m-status").textContent = `${res.smtp_ok ? "SMTP OK" : "SMTP KO"} · ${res.imap_ok ? "IMAP OK" : "IMAP KO"}`;
+        toast(`${res.smtp_detail} | ${res.imap_detail}`, ok ? "ok" : "err");
+      } catch (err) {
+        $("#px-m-status").textContent = err.message;
+        toast(err.message, "err");
+      } finally { e.target.disabled = false; }
+    });
+
+    $("#px-m-imap").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try {
+        const res = await api("outreach/check-imap", { method: "POST", body: {} });
+        const r = res.result || {};
+        if (r.skipped) toast("Configure d'abord IMAP avant de scanner.", "err");
+        else toast(`IMAP : ${r.replied || 0} réponse(s), ${r.bounced || 0} rebond(s), ${r.opt_out || 0} opt-out.`, "ok");
+        await refreshStatus();
+        await loadList();
+        if (st.selectedId) selectProspect(st.selectedId);
+      } catch (err) { toast(err.message, "err"); }
+      finally { e.target.disabled = false; }
+    });
+
+    $("#px-open-val").addEventListener("click", openValidationQueue);
+    $("#px-open-val-panel").addEventListener("click", openValidationQueue);
     let typing = null;
     $("#px-q").addEventListener("input", (e) => {
       clearTimeout(typing);
@@ -371,11 +839,365 @@
     sel.value = current;
     if (sel.value !== current) st.filters.campaign = "";
 
+    const supCount = $("#px-sup-count");
+    if (supCount) supCount.textContent = String(c.suppressed || 0);
+    const unchecked = c.email_unchecked || 0;
+    const mxBtn = $("#px-mx-batch");
+    if (mxBtn) mxBtn.textContent = `Vérifier les MX (${unchecked})`;
+    const mxPill = $("#px-mx-pill");
+    if (mxPill) {
+      mxPill.textContent = `${unchecked} MX à vérifier`;
+      mxPill.classList.toggle("hidden", !unchecked);
+    }
+
+    const qCamp = $("#px-q-campaign");
+    if (qCamp) {
+      const qCur = qCamp.value;
+      qCamp.innerHTML = `<option value="">Toutes les campagnes</option>` +
+        (c.campaigns || []).map((x) => `<option value="${esc(x.campaign)}">${esc(x.campaign)} (${x.total})</option>`).join("");
+      qCamp.value = qCur;
+    }
+    const aiDonePill = $("#px-ai-done-pill");
+    if (aiDonePill) aiDonePill.textContent = `${c.ai_done || 0} qualifiés · ${c.ai_yes || 0} cibles`;
+    const aiQueuePill = $("#px-ai-queue-pill");
+    if (aiQueuePill) {
+      const qn = (st.queue?.pending || 0) + (st.queue?.paused || 0);
+      if (qn > 0) {
+        aiQueuePill.textContent = `${qn} tâche(s) en file`;
+        aiQueuePill.classList.remove("hidden");
+      } else {
+        aiQueuePill.classList.add("hidden");
+      }
+    }
+
+    const o = st.outreach || {};
+    const mPill = $("#px-mail-pill");
+    if (mPill) {
+      const mode = o.mail_enabled ? "Actif" : "Pause";
+      const due = (o.approved_due || 0) + (o.approved_later || 0);
+      mPill.textContent = `${o.sent_today || 0}/${o.daily_limit || 15} envoyés · ${mode}${due ? ` · ${due} en attente` : ""}`;
+    }
+    const qnVal = o.queue_count || 0;
+    const vPill = $("#px-val-pill");
+    if (vPill) {
+      vPill.textContent = `${qnVal} à valider`;
+      vPill.classList.toggle("hidden", !qnVal);
+    }
+    const vBtn1 = $("#px-open-val");
+    if (vBtn1) vBtn1.textContent = `File de validation (${qnVal})`;
+    const vBtn2 = $("#px-open-val-panel");
+    if (vBtn2) vBtn2.textContent = `File de validation (${qnVal})`;
+    const mStat = $("#px-m-status");
+    if (mStat && o.mail_enabled && o.next_send_at && new Date(o.next_send_at).getTime() > Date.now()) {
+      mStat.textContent = `Prochain envoi après ${new Date(o.next_send_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+    }
+
     const badge = document.getElementById("nav-badge-prospection");
     if (badge) {
       badge.textContent = String(c.serious_new || 0);
       badge.title = "Prospects à trier avec un défaut sérieux";
     }
+  }
+
+  function fillMailSettings(s) {
+    const set = (id, v) => { const el = $(id); if (el) el.value = v ?? ""; };
+    set("#px-m-name", s.mail_from_name || "");
+    set("#px-m-from", s.mail_from_email || "");
+    set("#px-m-smtp-h", s.mail_smtp_host || "");
+    set("#px-m-smtp-p", s.mail_smtp_port || "465");
+    set("#px-m-imap-h", s.mail_imap_host || "");
+    set("#px-m-imap-p", s.mail_imap_port || "993");
+    set("#px-m-user", s.mail_username || "");
+    set("#px-m-pass", "");
+    const passEl = $("#px-m-pass");
+    if (passEl) passEl.placeholder = s.mail_password_set ? "•••••••• (enregistré)" : "Saisir le mot de passe";
+    set("#px-m-drafts", s.mail_drafts_folder || "INBOX/Drafts");
+    set("#px-m-sent", s.mail_sent_folder || "INBOX/Sent");
+    set("#px-m-limit", s.mail_daily_limit || "15");
+    set("#px-m-gmin", s.mail_min_gap_min || "8");
+    set("#px-m-gmax", s.mail_max_gap_min || "20");
+    set("#px-m-hstart", s.mail_hour_start || "9");
+    set("#px-m-hend", s.mail_hour_end || "17");
+    const en = $("#px-m-enabled");
+    if (en) en.checked = s.mail_enabled === "1";
+    const wk = $("#px-m-wk");
+    if (wk) wk.checked = (s.mail_weekdays_only ?? "1") === "1";
+  }
+
+  async function openValidationQueue() {
+    try {
+      const res = await api("validation-queue?limit=60");
+      st.valItems = res.items || [];
+      st.outreach = res.outreach || st.outreach;
+      st.valIdx = 0;
+      st.valOpen = true;
+      renderValidation();
+    } catch (err) { toast(err.message, "err"); }
+  }
+
+  function closeValidationQueue() {
+    st.valOpen = false;
+    $("#px-val")?.classList.add("hidden");
+    $("#px-split")?.classList.remove("hidden");
+    loadList();
+    refreshStatus();
+  }
+
+  function _collectValSteps() {
+    const out = [];
+    root.querySelectorAll("[data-vstep]").forEach((card) => {
+      const step = Number(card.dataset.vstep);
+      const day = Number(card.dataset.vday || 0);
+      const chk = card.querySelector("[data-venabled]");
+      const enabled = step === 1 ? true : !!chk?.checked;
+      const subject = card.querySelector("[data-vsubj]")?.value || "";
+      const body = card.querySelector("[data-vbody]")?.value || "";
+      out.push({ step, delay_days: day, enabled, subject, body });
+    });
+    return out;
+  }
+
+  async function valAction(act) {
+    const item = st.valItems[st.valIdx];
+    if (!item) return;
+    try {
+      if (act === "approve" || act === "send") {
+        const steps = _collectValSteps();
+        const toEmail = $("#px-v-to")?.value || item.email;
+        const res = await api(`prospects/${item.id}/sequence/approve`, { method: "POST", body: { steps, to_email: toEmail } });
+        if (act === "send" && res.messages?.[0]) {
+          await api(`outreach/${res.messages[0].id}/send-now`, { method: "POST", body: {} });
+          toast(`J+0 envoyé à ${toEmail} (relances programmées).`, "ok");
+        } else {
+          toast(`Séquence approuvée pour ${item.name}.`, "ok");
+        }
+        st.valItems.splice(st.valIdx, 1);
+      } else if (act === "draft") {
+        const steps = _collectValSteps();
+        const s0 = steps[0] || {};
+        await api(`prospects/${item.id}/draft-imap`, { method: "POST", body: { subject: s0.subject, body: s0.body, to_email: $("#px-v-to")?.value || item.email } });
+        toast(`Brouillon déposé dans Thunderbird pour ${item.name}.`, "ok");
+        st.valItems.splice(st.valIdx, 1);
+      } else if (act === "drop") {
+        await api(`prospects/${item.id}`, { method: "POST", body: { status: "dropped" } });
+        await api(`prospects/${item.id}/sequence/cancel`, { method: "POST", body: {} });
+        toast(`${item.name} écarté.`);
+        st.valItems.splice(st.valIdx, 1);
+      } else if (act === "skip") {
+        st.valIdx = (st.valIdx + 1) % Math.max(1, st.valItems.length);
+      }
+      if (st.valIdx >= st.valItems.length) st.valIdx = Math.max(0, st.valItems.length - 1);
+      renderValidation();
+      refreshStatus();
+    } catch (err) { toast(err.message, "err"); }
+  }
+
+  function renderValidation() {
+    const box = $("#px-val");
+    const split = $("#px-split");
+    if (!box || !split) return;
+    if (!st.valOpen) { box.classList.add("hidden"); split.classList.remove("hidden"); return; }
+    box.classList.remove("hidden");
+    split.classList.add("hidden");
+    const item = st.valItems[st.valIdx];
+    if (!item) {
+      box.innerHTML = `<div class="px-empty"><strong>File de validation vide.</strong><br>Toutes les fiches qualifiées ont été traitées. Lance une qualification IA pour en ajouter d'autres.<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" id="px-v-back" type="button">← Retour à la liste</button></div></div>`;
+      $("#px-v-back").addEventListener("click", closeValidationQueue);
+      return;
+    }
+    const ai = item.ai || {};
+    const rows = (item.sequence_rows && item.sequence_rows.length)
+      ? item.sequence_rows
+      : (ai.sequence && ai.sequence.length ? ai.sequence.map((s) => ({ step: s.step, delay_days: s.day, subject: s.subject, body: s.body })) : [{ step: 1, delay_days: 0, subject: item.subject || "", body: item.message || "" }]);
+    const link = item.audit?.final_url || item.website || "";
+    const needs = (ai.needs || []).map((n) => `<li><strong>${esc(n.title)}</strong><span>${esc(n.detail || "")}</span><em>Preuve : ${esc(n.evidence)}${n.url ? ` · <a href="${esc(n.url)}" target="_blank" rel="noopener">voir</a>` : ""}</em></li>`).join("");
+    const warns = [];
+    if ((item.duplicate_emails || []).length) warns.push(`<div class="px-alert"><strong>Doublon e-mail</strong> avec ${item.duplicate_emails.map((d) => esc(d.name)).join(", ")}.</div>`);
+    if (item.domain_warning) warns.push(`<div class="px-alert"><strong>Domaine à vérifier</strong> : ${esc(item.domain_warning.reason)}</div>`);
+    const mailOn = !!st.outreach?.mail_enabled;
+
+    box.innerHTML = `
+      <div class="px-val-head">
+        <div class="px-d-actions" style="margin-top:0">
+          <button class="btn btn-ghost btn-sm" id="px-v-back" type="button">← Retour</button>
+          <strong>File de validation · ${st.valIdx + 1} / ${st.valItems.length}</strong>
+          <span class="muted small">${mailOn ? "Envoi SMTP étalé actif" : "Envoi SMTP en pause (les séquences approuvées attendront que tu l'actives)"}</span>
+        </div>
+        <span class="muted small">Raccourcis : <code>V</code> approuver · <code>D</code> brouillon IMAP · <code>X</code> écarter · <code>S</code> passer · <code>Échap</code> fermer</span>
+      </div>
+      <div class="px-val-grid">
+        <div class="px-val-left">
+          <div class="px-d-head" style="padding-bottom:10px">
+            <span class="px-score px-score-lg ${scoreClass(item.ai_score ?? item.opportunity)}">${item.ai_score ?? item.opportunity}</span>
+            <div class="px-d-title">
+              <h3>${esc(item.name)}</h3>
+              ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(item.host_key || link)}</a>` : ""}
+              <div class="muted small">${esc([item.trade, item.place, (item.country || "").toUpperCase()].filter(Boolean).join(" · "))}</div>
+            </div>
+          </div>
+          ${warns.join("")}
+          <label class="px-field" style="margin-top:10px"><span>Destinataire</span><input type="text" id="px-v-to" value="${esc(item.email)}" /></label>
+          ${ai.summary_fr ? `<p class="px-ai-txt" style="margin-top:10px">${esc(ai.summary_fr)}</p>` : ""}
+          ${ai.decision_maker ? `<p class="px-note"><strong>Décideur :</strong> ${esc(ai.decision_maker)}</p>` : ""}
+          ${ai.reason ? `<p class="px-note"><strong>Verdict :</strong> ${esc(ai.reason)}</p>` : ""}
+          ${needs ? `<h4 style="margin:12px 0 4px;font-size:11.5px;text-transform:uppercase;color:var(--text-soft)">Besoins &amp; preuves</h4><ul class="px-needs">${needs}</ul>` : ""}
+        </div>
+        <div class="px-val-right">
+          ${rows.map((r) => `
+            <div class="px-val-step" data-vstep="${r.step}" data-vday="${r.delay_days ?? r.day ?? 0}">
+              <div class="px-d-row" style="margin-bottom:6px">
+                <strong>${r.step === 1 ? "Étape 1 · J+0 (initial)" : `Étape ${r.step} · Relance J+${r.delay_days ?? r.day ?? 0}`}</strong>
+                ${r.step > 1 ? `<label class="px-check" style="padding-bottom:0"><input type="checkbox" data-venabled checked /><span>Inclure</span></label>` : ""}
+              </div>
+              <input type="text" data-vsubj value="${esc(r.subject || "")}" placeholder="Objet" class="px-v-input" />
+              <textarea data-vbody rows="${r.step === 1 ? 8 : 5}">${esc(r.body || "")}</textarea>
+            </div>`).join("")}
+          <div class="px-val-actions">
+            <button class="btn btn-primary btn-sm" id="px-v-approve" type="button">Approuver la séquence (V)</button>
+            <button class="btn btn-secondary btn-sm" id="px-v-draft" type="button">Brouillon Thunderbird (D)</button>
+            <button class="btn btn-secondary btn-sm" id="px-v-send" type="button">Envoyer J+0 maintenant</button>
+            <button class="btn btn-danger-ghost btn-sm" id="px-v-drop" type="button">Écarter (X)</button>
+            <button class="btn btn-ghost btn-sm" id="px-v-skip" type="button">Passer (S)</button>
+          </div>
+        </div>
+      </div>`;
+    $("#px-v-back").addEventListener("click", closeValidationQueue);
+    $("#px-v-approve").addEventListener("click", () => valAction("approve"));
+    $("#px-v-draft").addEventListener("click", () => valAction("draft"));
+    $("#px-v-send").addEventListener("click", () => { if (window.confirm(`Envoyer immédiatement J+0 à ${$("#px-v-to").value} ?`)) valAction("send"); });
+    $("#px-v-drop").addEventListener("click", () => valAction("drop"));
+    $("#px-v-skip").addEventListener("click", () => valAction("skip"));
+  }
+
+  function renderPlaybooks() {
+    const sel = $("#px-q-playbook");
+    const gpSel = $("#px-gp-pb");
+    const pbOpts = `<option value="">Auto</option>` +
+      st.playbooks.filter((p) => p.enabled).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+    if (sel) {
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">Playbook : auto (selon secteur)</option>` +
+        st.playbooks.filter((p) => p.enabled).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+      sel.value = cur;
+    }
+    if (gpSel) {
+      const cur = gpSel.value;
+      gpSel.innerHTML = pbOpts;
+      gpSel.value = cur;
+    }
+    const chips = $("#px-pb-chips");
+    if (chips) {
+      chips.innerHTML = `<span class="muted small">Playbooks :</span>` +
+        st.playbooks.map((p) => `<button class="px-pb-chip${st.editPbId === p.id ? " active" : ""}${p.enabled ? "" : " off"}" data-pb="${esc(p.id)}" type="button">${esc(p.name)}</button>`).join("") +
+        `<button class="px-pb-chip px-pb-new${st.editPbId === "__new__" ? " active" : ""}" data-pb="__new__" type="button">+ Nouveau</button>`;
+    }
+    const ed = $("#px-pb-editor");
+    if (!ed) return;
+    if (!st.editPbId) {
+      ed.classList.add("hidden");
+      ed.innerHTML = "";
+      return;
+    }
+    const pb = st.editPbId === "__new__"
+      ? { id: "", name: "", sector: "", offer_pitch: "", target_criteria: "", exclude_criteria: "", tone: "", sequence_days: [0, 5, 12], enabled: true, builtin: false }
+      : st.playbooks.find((x) => x.id === st.editPbId);
+    if (!pb) { ed.classList.add("hidden"); return; }
+    ed.classList.remove("hidden");
+    ed.innerHTML = `
+      <div class="px-pb-grid">
+        <label class="px-field"><span>Nom</span><input type="text" id="pb-name" value="${esc(pb.name)}" /></label>
+        <label class="px-field"><span>Secteur</span><input type="text" id="pb-sector" value="${esc(pb.sector)}" /></label>
+        <label class="px-field"><span>Jours séquence (ex. 0, 5, 12)</span><input type="text" id="pb-days" value="${esc((pb.sequence_days || [0, 5, 12]).join(", "))}" /></label>
+        <label class="px-field"><span>Ton</span><input type="text" id="pb-tone" value="${esc(pb.tone)}" /></label>
+        <label class="px-field px-pb-full"><span>Mon offre / pitch</span><textarea id="pb-offer" rows="2">${esc(pb.offer_pitch)}</textarea></label>
+        <label class="px-field px-pb-full"><span>Critères CIBLE</span><textarea id="pb-target" rows="2">${esc(pb.target_criteria)}</textarea></label>
+        <label class="px-field px-pb-full"><span>Critères À EXCLURE</span><textarea id="pb-exclude" rows="2">${esc(pb.exclude_criteria)}</textarea></label>
+      </div>
+      <div class="px-d-actions">
+        <label class="px-check" style="padding-bottom:0"><input type="checkbox" id="pb-enabled" ${pb.enabled ? "checked" : ""} /><span>Activé</span></label>
+        <button class="btn btn-secondary btn-sm" id="pb-save" type="button">Enregistrer le playbook</button>
+        ${pb.builtin ? `<button class="btn btn-ghost btn-sm" id="pb-reset" type="button">Réinitialiser</button>` : ""}
+        ${pb.id && !pb.builtin ? `<button class="btn btn-danger-ghost btn-sm" id="pb-del" type="button">Supprimer</button>` : ""}
+        <button class="btn btn-ghost btn-sm" id="pb-close" type="button">Fermer</button>
+      </div>`;
+    $("#pb-save").addEventListener("click", async () => {
+      try {
+        const res = await api("playbooks", {
+          method: "POST",
+          body: {
+            id: pb.id, name: $("#pb-name").value, sector: $("#pb-sector").value,
+            offer_pitch: $("#pb-offer").value, target_criteria: $("#pb-target").value,
+            exclude_criteria: $("#pb-exclude").value, tone: $("#pb-tone").value,
+            sequence_days: $("#pb-days").value, enabled: $("#pb-enabled").checked,
+          },
+        });
+        st.playbooks = res.playbooks;
+        st.meta.playbooks = res.playbooks;
+        st.editPbId = res.playbook.id;
+        renderPlaybooks();
+        if (st.detail) renderDetail();
+        toast("Playbook enregistré.", "ok");
+      } catch (err) { toast(err.message, "err"); }
+    });
+    $("#pb-reset")?.addEventListener("click", async () => {
+      try {
+        const res = await api(`playbooks/${pb.id}/reset`, { method: "POST", body: {} });
+        st.playbooks = res.playbooks;
+        st.meta.playbooks = res.playbooks;
+        renderPlaybooks();
+        toast("Playbook réinitialisé.", "ok");
+      } catch (err) { toast(err.message, "err"); }
+    });
+    $("#pb-del")?.addEventListener("click", async () => {
+      if (!window.confirm(`Supprimer le playbook « ${pb.name} » ?`)) return;
+      try {
+        const res = await api(`playbooks/${pb.id}`, { method: "DELETE" });
+        st.playbooks = res.playbooks;
+        st.meta.playbooks = res.playbooks;
+        st.editPbId = null;
+        renderPlaybooks();
+        toast("Playbook supprimé.", "ok");
+      } catch (err) { toast(err.message, "err"); }
+    });
+    $("#pb-close").addEventListener("click", () => { st.editPbId = null; renderPlaybooks(); });
+  }
+
+  function renderJobsList() {
+    const box = $("#px-jobs-list");
+    if (!box) return;
+    if (!st.jobs.length) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    const stLabel = { pending: "En attente", running: "En cours", paused: "En pause", done: "Terminé", failed: "Échec", cancelled: "Annulé" };
+    box.innerHTML = st.jobs.slice(0, 8).map((j) => `
+      <div class="px-job-row">
+        <span class="px-jst px-jst-${j.status}">${esc(stLabel[j.status] || j.status)}</span>
+        <span class="px-job-label">${esc(j.label)}</span>
+        <span class="px-job-meta muted small">${esc(j.error || j.summary || j.current || ago(j.created_at))}</span>
+        ${["paused", "failed", "cancelled"].includes(j.status) ? `<button class="px-mini" data-jid="${esc(j.id)}" data-jact="resume">reprendre</button>` : ""}
+        ${["pending", "paused", "running"].includes(j.status) ? `<button class="px-mini" data-jid="${esc(j.id)}" data-jact="cancel">annuler</button>` : ""}
+      </div>`).join("");
+  }
+
+  async function loadSuppressions() {
+    try {
+      st.suppressions = (await api("suppressions")).suppressions;
+      renderSuppressions();
+    } catch { /* ignore */ }
+  }
+
+  function renderSuppressions() {
+    const box = $("#px-sup-list");
+    if (!box) return;
+    if (!st.suppressions.length) {
+      box.innerHTML = `<span class="muted small">Aucune adresse ou domaine exclu pour l'instant.</span>`;
+      return;
+    }
+    box.innerHTML = st.suppressions.map((s) => `
+      <span class="px-sup-tag">
+        <strong>${esc(s.value)}</strong>
+        <span class="muted">${esc(REASON_LABEL[s.reason] || s.reason)}</span>
+        <button class="px-mini" data-unsup="${esc(s.value)}" title="Retirer de la liste">×</button>
+      </span>`).join("");
   }
 
   async function loadSearches() {
@@ -413,7 +1235,7 @@
         : s.kind === "agencies"
           ? "Examine les 250 entreprises suivantes du registre dans chaque département, sans toucher à ton suivi"
           : "Refait le diagnostic de tous les sites de cette liste, sans toucher à ton suivi";
-      const kindLabel = { place: "Par métier et ville", agencies: "Agences web, par département" }[s.kind] || "Liste d'adresses";
+      const kindLabel = { place: "Par métier et ville", agencies: "Agences web, par département", naf: "Registre FR (NAF)", places: "Google Places", csv: "Import CSV" }[s.kind] || "Liste d'adresses";
       return `
         <div class="px-h-row${st.filters.campaign === s.label ? " active" : ""}" data-search="${esc(s.id)}">
           <div class="px-h-when" title="Dernier passage de cette recherche">
@@ -439,14 +1261,18 @@
     const box = $("#px-job");
     const result = $("#px-result");
     box.classList.toggle("hidden", !job.running);
-    root.querySelectorAll(".px-form button[type=submit]").forEach((b) => (b.disabled = !!job.running));
     if (job.running) {
       const pct = job.total ? Math.round((job.done / job.total) * 100) : 6;
       $("#px-job-fill").style.width = `${pct}%`;
       $("#px-job-fill").classList.toggle("px-job-indeterminate", !job.total);
-      $("#px-job-text").textContent = job.phase === "audit"
-        ? `Diagnostic ${job.done} / ${job.total}${job.current ? " · " + job.current : ""}`
-        : job.current || "Recherche en cours…";
+      const qNote = (st.queue?.pending || 0) > 0 ? ` (+${st.queue.pending} en file)` : "";
+      const phaseLabel = {
+        audit: `Diagnostic ${job.done} / ${job.total}`,
+        mx: `Vérification MX ${job.done} / ${job.total}`,
+        crawl: `Crawl multi-pages ${job.done} / ${job.total}`,
+        ai: `Qualification IA ${job.done} / ${job.total}`,
+      }[job.phase] || job.label || "Tâche en cours…";
+      $("#px-job-text").textContent = `${phaseLabel}${job.current ? " · " + job.current : ""}${qNote}`;
       return;
     }
     if (job.error) {
@@ -463,6 +1289,9 @@
       const data = await api("status");
       st.job = data.job;
       st.counts = data.counts;
+      st.outreach = data.outreach || st.outreach;
+      st.queue = data.queue || { pending: 0, paused: 0, running: 0 };
+      st.jobs = data.jobs || [];
       if (!st.active) {
         const badge = document.getElementById("nav-badge-prospection");
         if (badge) badge.textContent = String(data.counts.serious_new || 0);
@@ -470,7 +1299,9 @@
       }
       renderTabs();
       renderJob();
+      renderJobsList();
       if (data.job.running || st.wasRunning) await loadList();
+      if (st.wasRunning && !data.job.running && st.selectedId) selectProspect(st.selectedId);
       if (st.wasRunning !== !!data.job.running) await loadSearches(); // début ou fin de tâche : compteurs et boutons à jour
       st.wasRunning = !!data.job.running;
     } catch {
@@ -490,7 +1321,7 @@
 
   async function loadList() {
     const f = st.filters;
-    const params = new URLSearchParams({ status: f.status, campaign: f.campaign, min: String(f.min), q: f.q });
+    const params = new URLSearchParams({ status: f.status, campaign: f.campaign, min: String(f.min), email: f.email || "", ai: f.ai || "", q: f.q });
     try {
       const data = await api(`prospects?${params}`);
       st.rows = data.prospects;
@@ -515,16 +1346,31 @@
       const agencyChips = p.kind === "agency"
         ? (p.agency?.specialties || []).slice(0, 4).map((x) => `<span class="px-chip px-chip-skill">${esc(x)}</span>`).join("")
         : "";
-      const none = !p.defects.length && !agencyChips ? `<span class="px-chip px-chip-none">${esc(st.meta?.kinds?.[p.kind] || p.kind)}</span>` : "";
+      const aiChip = p.ai_fit === "yes"
+        ? `<span class="px-chip px-chip-ai-yes">IA ${p.ai_score ?? "?"} · Cible</span>`
+        : p.ai_fit === "maybe"
+          ? `<span class="px-chip px-sev-2">IA ${p.ai_score ?? "?"} · À voir</span>`
+          : p.ai_fit === "no"
+            ? `<span class="px-chip px-chip-none">Hors cible IA</span>`
+            : "";
+      const hygieneChips = [
+        aiChip,
+        ["no_mx", "invalid", "disposable", "suppressed"].includes(p.email_status) ? `<span class="px-chip px-sev-3">${esc(EMAIL_STATUS[p.email_status].label)}</span>` : "",
+        p.has_email_dup ? `<span class="px-chip px-sev-2">Doublon e-mail</span>` : "",
+        p.domain_warning ? `<span class="px-chip px-sev-2">Domaine à vérifier</span>` : "",
+      ].filter(Boolean).join("");
+      const none = !p.defects.length && !agencyChips && !hygieneChips ? `<span class="px-chip px-chip-none">${esc(st.meta?.kinds?.[p.kind] || p.kind)}</span>` : "";
       const statusLabel = (st.meta?.statuses || []).find((s) => s.id === p.status)?.label || p.status;
+      const locOpt = (st.meta?.locales || []).find((l) => l.id === p.locale);
+      const locTag = locOpt && !["fr-FR", "en"].includes(locOpt.id) ? ` · ${locOpt.short}` : "";
       const where = [p.trade, p.place].filter(Boolean).join(" · ") || p.campaign;
       return `
         <button class="px-row${p.id === st.selectedId ? " selected" : ""}" data-id="${p.id}">
           <span class="px-score ${p.kind === "pending" ? "px-s-wait" : scoreClass(p.opportunity)}">${p.kind === "pending" ? "…" : p.opportunity}</span>
           <span class="px-row-main">
             <span class="px-row-name">${esc(p.name)}</span>
-            <span class="px-row-sub">${esc(p.host_key || "pas de site connu")}${where ? " · " + esc(where) : ""}</span>
-            <span class="px-chips">${chips}${more}${agencyChips}${none}</span>
+            <span class="px-row-sub">${esc(p.host_key || "pas de site connu")}${where ? " · " + esc(where) : ""}${esc(locTag)}</span>
+            <span class="px-chips">${chips}${more}${agencyChips}${hygieneChips}${none}</span>
           </span>
           <span class="px-row-side">
             <span class="px-status px-status-${p.status}">${esc(statusLabel)}</span>
@@ -537,6 +1383,7 @@
   // ------------------------------------------------------------------ Détail
 
   async function selectProspect(id) {
+    if (st.selectedId !== id) st.seqStep = 1;
     st.selectedId = id;
     renderList();
     try {
@@ -612,8 +1459,17 @@
     const phones = [...new Set([p.phone, ...(c.phones || [])].filter(Boolean))];
     const msg = p.message || "";
     const mailBody = encodeURIComponent(msg);
+    const emInfo = EMAIL_STATUS[p.email_status];
+    const emBadge = emInfo ? ` <span class="px-em ${emInfo.cls}" title="${esc(emInfo.title)}">${esc(emInfo.label)}</span>` : "";
+    const checkBtn = p.email && !["ok", "suppressed"].includes(p.email_status) ? ` <button class="px-mini" id="px-verify-one" title="Vérifier le serveur mail (MX)">vérifier MX</button>` : "";
+    const excludeBtn = p.email && !p.suppressed ? ` <button class="px-mini" data-exclude="${esc(p.email)}" title="Ajouter à la liste d'exclusion (opt-out / rebond)">exclure</button>` : "";
+    const srcText = p.source_url
+      ? (/^https?:\/\//i.test(p.source_url) ? `<a href="${esc(p.source_url)}" target="_blank" rel="noopener">${esc(p.source_url.replace(/^https?:\/\//i, "").slice(0, 56))}</a>` : esc(p.source_url))
+      : esc(p.origin || "");
+    const collected = p.collected_at ? ` · relevé le ${dayLabel(p.collected_at)}` : "";
+    const countryTag = p.country ? ` · ${p.country.toUpperCase()}` : "";
     const contactHtml = [
-      contactLine("E-mail", emails.map((e) => `<a href="mailto:${esc(e)}" data-mail="${esc(e)}" title="Ouvrir dans la messagerie avec l'objet et le message">${esc(e)}</a> <button class="px-mini" data-copy="${esc(e)}">copier</button>`).join("<br>")),
+      contactLine("E-mail", emails.map((e, i) => `<a href="mailto:${esc(e)}" data-mail="${esc(e)}" title="Ouvrir dans la messagerie avec l'objet et le message">${esc(e)}</a>${i === 0 ? emBadge : ""} <button class="px-mini" data-copy="${esc(e)}">copier</button>${i === 0 ? checkBtn + excludeBtn : ""}`).join("<br>")),
       contactLine("Téléphone", phones.map((t) => `${esc(t)} <button class="px-mini" data-copy="${esc(t)}">copier</button>`).join("<br>")),
       contactLine("WhatsApp", (c.whatsapp || []).map((w) => `<a href="https://wa.me/${esc(w.replace(/\D/g, ""))}?text=${mailBody}" target="_blank" rel="noopener">${esc(w)}</a>`).join("<br>")),
       contactLine("Pages utiles", [
@@ -623,12 +1479,75 @@
         c.social?.instagram ? `<a href="${esc(c.social.instagram)}" target="_blank" rel="noopener">Instagram</a>` : "",
       ].filter(Boolean).join(" · ")),
       contactLine("Adresse", esc(p.address)),
+      contactLine("Source", srcText ? `${srcText}<span class="muted small">${esc(collected + countryTag)}</span>` : ""),
     ].join("") || `<p class="muted small">Aucun contact trouvé automatiquement. Regarde la page contact ou les mentions légales du site.</p>`;
 
-    const langs = (st.meta?.langs || ["fr"]).map((l) => `<button class="px-lang${l === p.lang ? " active" : ""}" data-lang="${l}">${LANG_LABEL[l] || l}</button>`).join("");
+    const alerts = [];
+    if (p.suppressed) {
+      alerts.push(`<div class="px-alert px-alert-err"><strong>Ne pas contacter</strong> : <code>${esc(p.suppressed.value)}</code> est dans la liste d'exclusion (${esc(REASON_LABEL[p.suppressed.reason] || p.suppressed.reason)}).</div>`);
+    }
+    if ((p.duplicate_emails || []).length) {
+      const links = p.duplicate_emails.map((d) => `<button class="px-mini" data-jump="${esc(d.id)}">${esc(d.name)}</button>`).join(", ");
+      alerts.push(`<div class="px-alert"><strong>Doublon e-mail</strong> : même adresse que ${links}. Évite d'écrire deux fois.</div>`);
+    }
+    if (p.domain_warning) {
+      const w = p.domain_warning;
+      const gq = encodeURIComponent([p.name, p.place].filter(Boolean).join(" "));
+      const swap = w.candidate_url ? ` <button class="btn btn-secondary btn-sm" id="px-swap-site" data-url="${esc(w.candidate_url)}">Utiliser ${esc(w.candidate_domain)}</button>` : "";
+      alerts.push(`<div class="px-alert"><strong>Domaine à vérifier</strong> : ${esc(w.reason)}<div class="px-alert-actions"><a class="btn btn-ghost btn-sm" href="https://www.google.com/search?q=${gq}" target="_blank" rel="noopener">Chercher sur Google</a>${swap}</div></div>`);
+    }
+
+    const curLocale = p.locale || (p.lang === "pt" ? "pt-BR" : p.lang === "es" ? "es-ES" : p.lang === "en" ? "en" : "fr-FR");
+    const localeSelect = `<select id="px-locale" class="px-locale-sel" title="Langue et variante régionale du message">${(st.meta?.locales || [{ id: "fr-FR", label: "FR · France" }]).map((l) => `<option value="${esc(l.id)}"${l.id === curLocale ? " selected" : ""}>${esc(l.label)}</option>`).join("")}</select>`;
     const statuses = (st.meta?.statuses || []).map((s) => `<button class="px-st${s.id === p.status ? " active" : ""}" data-status="${s.id}">${esc(s.label)}</button>`).join("");
-    const aiOn = !!st.meta?.ai_available;
+    const aiOn = !!st.meta?.ai_available || !!st.meta?.ai_autostart;
     const engine = { ai: "rédigé par ton agent local", template: "modèle", edited: "retouché par toi" }[p.message_engine] || "";
+
+    const sigData = p.signals || {};
+    const sigChips = (sigData.signals || []).map((s) => `<span class="px-chip px-sig-${esc(s.polarity || "info")}" title="${esc(s.evidence || "")}">${esc(s.label)}</span>`).join("");
+    const aiData = p.ai || {};
+    const fitMeta = { yes: { label: "Cible confirmée", cls: "px-em-ok" }, maybe: { label: "À voir", cls: "px-em-wait" }, no: { label: "Hors cible", cls: "px-em-bad" } }[p.ai_fit];
+    const pbSelect = `<select id="px-d-playbook" class="px-locale-sel" title="Playbook utilisé pour l'analyse IA"><option value="">Auto</option>${st.playbooks.map((pb) => `<option value="${esc(pb.id)}"${pb.id === p.playbook_id ? " selected" : ""}>${esc(pb.name)}</option>`).join("")}</select>`;
+    const needsHtml = (aiData.needs || []).length
+      ? `<ul class="px-needs">${aiData.needs.map((n) => `<li><strong>${esc(n.title)}</strong><span>${esc(n.detail || "")}</span><em>Preuve : ${esc(n.evidence)}${n.url ? ` · <a href="${esc(n.url)}" target="_blank" rel="noopener">voir</a>` : ""}</em></li>`).join("")}</ul>`
+      : "";
+    const aiBlock = p.ai_status === "done"
+      ? `<div class="px-ai-card">
+          <div class="px-d-row" style="margin-bottom:6px">
+            <span>${fitMeta ? `<span class="px-em ${fitMeta.cls}">${esc(fitMeta.label)} · ${p.ai_score ?? "?"}/10</span>` : ""}${aiData.decision_maker ? ` <span class="muted small">· Décideur : <strong>${esc(aiData.decision_maker)}</strong></span>` : ""}</span>
+            <span class="muted small">${p.ai_analyzed_at ? ago(p.ai_analyzed_at) : ""}</span>
+          </div>
+          ${aiData.summary_fr ? `<p class="px-ai-txt">${esc(aiData.summary_fr)}</p>` : ""}
+          ${aiData.reason ? `<p class="px-note" style="margin-top:4px"><strong>Verdict :</strong> ${esc(aiData.reason)}</p>` : ""}
+          ${aiData.offer_angle ? `<p class="px-note" style="margin-top:4px"><strong>Angle :</strong> ${esc(aiData.offer_angle)}</p>` : ""}
+          ${needsHtml}
+        </div>`
+      : p.ai_status === "error"
+        ? `<p class="px-note" style="color:var(--rose)">Dernière analyse IA en échec : ${esc(aiData.error || "erreur")}</p>`
+        : `<p class="muted small">Pas encore qualifié par l'agent local. Lance « Analyser (IA) » pour crawler 3–5 pages et rédiger J0 / J+5 / J+12.</p>`;
+
+    const seqRows = Array.isArray(p.sequence_rows) && p.sequence_rows.length
+      ? p.sequence_rows
+      : (Array.isArray(aiData.sequence) ? aiData.sequence.map((s) => ({ step: s.step, delay_days: s.day, subject: s.subject, body: s.body, status: "draft" })) : []);
+    const seqTabs = seqRows.length
+      ? `<div class="px-seq-tabs">${seqRows.map((s) => {
+          const om = OM_STATUS[s.status];
+          const dot = om && s.status !== "draft" ? ` · ${om.label}` : "";
+          return `<button class="px-lang${st.seqStep === s.step ? " active" : ""}" data-seq="${s.step}" type="button">J+${s.delay_days ?? 0}${esc(dot)}</button>`;
+        }).join("")}</div>`
+      : "";
+    const activeSeq = seqRows.find((s) => s.step === st.seqStep) || seqRows[0];
+    const seqFollowBox = activeSeq && activeSeq.step > 1
+      ? `<div class="px-seq-preview">
+          <div class="px-d-row" style="margin-bottom:4px"><strong>Relance J+${activeSeq.delay_days ?? 0} — ${esc(activeSeq.subject)}</strong><button class="btn btn-secondary btn-sm" id="px-copy-seq" type="button">Copier</button></div>
+          <pre class="px-seq-body">${esc(activeSeq.body)}</pre>
+        </div>`
+      : "";
+    const step1 = seqRows.find((s) => s.step === 1);
+    const hasActiveSeq = seqRows.some((s) => ["approved", "pending_prev"].includes(s.status));
+    const eventsHtml = (p.events || []).length
+      ? `<div class="px-events">${p.events.slice(0, 6).map((ev) => `<div class="px-ev"><span class="muted small">${esc(dayLabel(ev.created_at))}</span> <strong>${esc(EV_LABEL[ev.kind] || ev.kind)}</strong> <span class="muted small">${esc(ev.detail)}</span></div>`).join("")}</div>`
+      : "";
 
     box.innerHTML = `
       <header class="px-d-head">
@@ -639,6 +1558,21 @@
           <div class="muted small">${esc([p.trade, p.place].filter(Boolean).join(" · "))}${p.audited_at ? " · diagnostiqué " + ago(p.audited_at) : ""}</div>
         </div>
       </header>
+
+      ${alerts.join("")}
+
+      <section class="px-d-sec">
+        <div class="px-d-row">
+          <h4>Analyse IA &amp; signaux métier</h4>
+          <div class="px-d-actions" style="margin-top:0">
+            ${pbSelect}
+            <button class="btn btn-secondary btn-sm" id="px-deep-ai" ${aiOn ? "" : "disabled"} title="Crawle 3 à 5 pages, extrait les signaux métier et lance l'agent local">Analyser (IA)</button>
+          </div>
+        </div>
+        ${sigChips ? `<div class="px-chips" style="margin-bottom:8px">${sigChips}</div>` : ""}
+        ${sigData.stats?.pages_fetched ? `<div class="muted small" style="margin-bottom:6px">${sigData.stats.pages_fetched} page(s) crawlée(s)${sigData.crawled_at ? " · " + ago(sigData.crawled_at) : ""}</div>` : ""}
+        ${aiBlock}
+      </section>
 
       ${agencySection || `<section class="px-d-sec">
         <h4>Ce que le diagnostic a trouvé</h4>
@@ -655,8 +1589,9 @@
       <section class="px-d-sec">
         <div class="px-d-row">
           <h4>Message</h4>
-          <div class="px-langs">${langs}</div>
+          <div class="px-d-actions" style="margin-top:0">${seqTabs}${localeSelect}</div>
         </div>
+        ${seqFollowBox}
         <label class="px-field px-subject">
           <span>Objet de l'e-mail</span>
           <input type="text" id="px-subject" value="${esc(p.subject || "")}" placeholder="Objet" />
@@ -665,7 +1600,11 @@
         ${p.message_note ? `<p class="px-note">${esc(p.message_note)}</p>` : ""}
         <div class="px-d-actions">
           <button class="btn btn-primary btn-sm" id="px-copy">Copier le message</button>
-          <button class="btn btn-secondary btn-sm" id="px-ai" ${aiOn ? "" : "disabled"} title="${aiOn ? "Réécrit le message avec ton agent local, à partir des défauts trouvés" : "Ton agent local est éteint : démarre-le pour l'utiliser"}">Rédiger avec l'agent local</button>
+          <button class="btn btn-secondary btn-sm" id="px-seq-approve" ${p.email && !p.suppressed ? "" : "disabled"} title="Approuve J+0 et programme les relances">Approuver séquence</button>
+          <button class="btn btn-secondary btn-sm" id="px-seq-draft" ${p.email && !p.suppressed ? "" : "disabled"} title="Dépose J+0 dans le dossier Brouillons IMAP (Thunderbird)">Brouillon IMAP</button>
+          ${step1?.status === "imap_draft" ? `<button class="btn btn-secondary btn-sm" id="px-seq-mark-sent" data-mid="${esc(step1.id)}">Marquer envoyé</button>` : ""}
+          ${hasActiveSeq ? `<button class="btn btn-danger-ghost btn-sm" id="px-seq-cancel">Arrêter séquence</button>` : ""}
+          <button class="btn btn-ghost btn-sm" id="px-ai" ${aiOn ? "" : "disabled"} title="Réécrit le message avec ton agent local">Réécrire IA</button>
           <button class="btn btn-ghost btn-sm" id="px-template" title="Revenir au modèle fixe">Modèle</button>
           <span class="muted small" id="px-engine">${engine}</span>
         </div>
@@ -679,6 +1618,7 @@
           <button class="btn btn-secondary btn-sm" id="px-contacted" title="Passe en « Contacté » et programme une relance dans 7 jours">Contacté aujourd'hui</button>
         </div>
         <textarea id="px-notes" rows="3" placeholder="Notes : à qui j'ai écrit, par quel canal, ce qu'il a répondu…">${esc(p.notes)}</textarea>
+        ${eventsHtml}
       </section>
 
       <footer class="px-d-foot">
@@ -706,7 +1646,7 @@
     }
   }
 
-  async function rewrite(engine, lang) {
+  async function rewrite(engine, locale) {
     const p = st.detail;
     const aiBtn = $("#px-ai");
     if (engine === "ai" && aiBtn) {
@@ -714,13 +1654,16 @@
       aiBtn.textContent = "Rédaction en cours…";
     }
     try {
-      const res = await api(`prospects/${p.id}/message`, { method: "POST", body: { engine, lang: lang || p.lang } });
+      const targetLocale = locale || p.locale || "";
+      const res = await api(`prospects/${p.id}/message`, { method: "POST", body: { engine, locale: targetLocale, lang: targetLocale ? targetLocale.split("-")[0] : p.lang } });
       p.message = res.message;
       p.message_engine = res.engine;
       p.subject = res.subject;
       p.lang = res.lang;
+      p.locale = res.locale;
       p.message_note = res.note;
       renderDetail();
+      loadList();
     } catch (err) {
       toast(err.message, "err");
       renderDetail();
@@ -739,7 +1682,108 @@
         a.href = `mailto:${a.dataset.mail}?subject=${subject}&body=${body}`;
       })
     );
-    box.querySelectorAll(".px-lang").forEach((b) => b.addEventListener("click", () => rewrite("template", b.dataset.lang)));
+    $("#px-locale")?.addEventListener("change", (e) => rewrite("template", e.target.value));
+    $("#px-d-playbook")?.addEventListener("change", (e) => save({ playbook_id: e.target.value }));
+    $("#px-subject")?.addEventListener("change", (e) => save({ subject: e.target.value }));
+    $("#px-deep-ai")?.addEventListener("click", async () => {
+      try {
+        await api(`prospects/${p.id}/qualify`, {
+          method: "POST",
+          body: { playbook_id: $("#px-d-playbook")?.value || p.playbook_id || "", allow_autostart: true },
+        });
+        toast("Analyse approfondie (crawl + IA) lancée en arrière-plan.");
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+    box.querySelectorAll("[data-seq]").forEach((b) =>
+      b.addEventListener("click", () => { st.seqStep = Number(b.dataset.seq); renderDetail(); })
+    );
+    $("#px-copy-seq")?.addEventListener("click", () => {
+      const list = (p.sequence_rows && p.sequence_rows.length) ? p.sequence_rows : (p.ai?.sequence || []);
+      const s = list.find((x) => x.step === st.seqStep);
+      if (s) copy(s.body, `Relance J+${s.delay_days ?? s.day ?? 0} copiée.`);
+    });
+    $("#px-seq-approve")?.addEventListener("click", async () => {
+      try {
+        const base = (p.sequence_rows && p.sequence_rows.length)
+          ? p.sequence_rows.map((r) => ({ step: r.step, delay_days: r.delay_days, subject: r.subject, body: r.body, enabled: r.status !== "cancelled" }))
+          : [{ step: 1, delay_days: 0, subject: $("#px-subject").value, body: $("#px-message").value, enabled: true }];
+        if (base[0]) { base[0].subject = $("#px-subject").value; base[0].body = $("#px-message").value; }
+        await api(`prospects/${p.id}/sequence/approve`, { method: "POST", body: { steps: base } });
+        toast("Séquence approuvée.", "ok");
+        await selectProspect(p.id);
+        refreshStatus();
+      } catch (err) { toast(err.message, "err"); }
+    });
+    $("#px-seq-draft")?.addEventListener("click", async () => {
+      try {
+        await api(`prospects/${p.id}/draft-imap`, { method: "POST", body: { subject: $("#px-subject").value, body: $("#px-message").value } });
+        toast("Brouillon déposé dans Thunderbird (IMAP).", "ok");
+        await selectProspect(p.id);
+        refreshStatus();
+      } catch (err) { toast(err.message, "err"); }
+    });
+    $("#px-seq-mark-sent")?.addEventListener("click", async (e) => {
+      try {
+        await api(`outreach/${e.currentTarget.dataset.mid}/mark-sent`, { method: "POST", body: {} });
+        toast("Marqué comme envoyé, relance suivante programmée.", "ok");
+        await selectProspect(p.id);
+        await loadList();
+        refreshStatus();
+      } catch (err) { toast(err.message, "err"); }
+    });
+    $("#px-seq-cancel")?.addEventListener("click", async () => {
+      try {
+        await api(`prospects/${p.id}/sequence/cancel`, { method: "POST", body: {} });
+        toast("Séquence arrêtée.");
+        await selectProspect(p.id);
+        refreshStatus();
+      } catch (err) { toast(err.message, "err"); }
+    });
+    box.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => selectProspect(b.dataset.jump)));
+    $("#px-verify-one")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = "…";
+      try {
+        const res = await api(`prospects/${p.id}/verify-email`, { method: "POST", body: {} });
+        toast(res.check.detail || res.check.status, res.check.status === "ok" ? "ok" : "err");
+        await selectProspect(p.id);
+        await loadList();
+        refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+    box.querySelectorAll("[data-exclude]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!window.confirm(`Ajouter « ${b.dataset.exclude} » à la liste d'exclusion ?`)) return;
+        try {
+          const res = await api("suppressions", { method: "POST", body: { value: b.dataset.exclude, reason: "opt_out" } });
+          st.suppressions = res.suppressions;
+          renderSuppressions();
+          toast("Ajouté à la liste d'exclusion.", "ok");
+          await selectProspect(p.id);
+          await loadList();
+          refreshStatus();
+        } catch (err) {
+          toast(err.message, "err");
+        }
+      })
+    );
+    $("#px-swap-site")?.addEventListener("click", async (e) => {
+      const url = e.currentTarget.dataset.url;
+      if (!window.confirm(`Remplacer le site de « ${p.name} » par ${url} et relancer le diagnostic ?`)) return;
+      try {
+        await api(`prospects/${p.id}/swap-website`, { method: "POST", body: { website: url } });
+        toast("Site mis à jour, diagnostic relancé.", "ok");
+        await selectProspect(p.id);
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
     box.querySelectorAll(".px-st").forEach((b) =>
       b.addEventListener("click", async () => { await save({ status: b.dataset.status }); renderDetail(); })
     );
@@ -814,6 +1858,18 @@
     st.active = false;
     clearTimeout(st.timer);
   }
+
+  document.addEventListener("keydown", (e) => {
+    if (!st.active || !st.valOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") { closeValidationQueue(); return; }
+    const tag = (e.target?.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+    const k = e.key.toLowerCase();
+    if (k === "v") { e.preventDefault(); valAction("approve"); }
+    else if (k === "d") { e.preventDefault(); valAction("draft"); }
+    else if (k === "x") { e.preventDefault(); valAction("drop"); }
+    else if (k === "s") { e.preventDefault(); valAction("skip"); }
+  });
 
   document.addEventListener("leadradar:view", (e) => {
     if (e.detail?.view === "prospection") activate();
