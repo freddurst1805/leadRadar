@@ -216,6 +216,17 @@ SETTING_KEYS = (
     *MAIL_SETTING_KEYS,
 )
 
+def _scope_clause(scope: str, *, include_not_agency: bool = True, alias: str = "") -> str:
+    """Clause SQL séparant « agencies » (agences web) et « sites » (clients directs)."""
+    p = f"{alias}." if alias else ""
+    ag = f"({p}kind IN ('agency', 'not_agency') OR {p}playbook_id = 'agences-web' OR {p}origin = 'registre-agences')"
+    if scope == "agencies":
+        return ag if include_not_agency else f"({ag} AND {p}kind != 'not_agency')"
+    if scope == "sites":
+        return f"NOT {ag}"
+    return ""
+
+
 EDITABLE = {
     "status", "notes", "follow_up_date", "lang", "locale", "country",
     "email", "email_status", "email_checked_at", "phone", "name", "message", "subject",
@@ -1195,13 +1206,15 @@ class ProspectStore:
             self._add_event_conn(conn, pid, kind, clean_detail)
         return True
 
-    def validation_queue(self, limit: int = 80) -> list[dict[str, Any]]:
+    def validation_queue(self, limit: int = 80, *, scope: str = "") -> list[dict[str, Any]]:
         """Prospects qualifiés prêts à passer dans la file de validation humaine (non encore approuvés/envoyés)."""
-        sql = """
+        sc = _scope_clause(scope, include_not_agency=False, alias="p")
+        sc_and = f"\n              AND {sc}" if sc else ""
+        sql = f"""
             SELECT p.* FROM prospects p
             WHERE p.status IN ('new', 'shortlist')
               AND p.email_norm != ''
-              AND p.email_status NOT IN ('no_mx', 'invalid', 'disposable', 'suppressed')
+              AND p.email_status NOT IN ('no_mx', 'invalid', 'disposable', 'suppressed'){sc_and}
               AND (
                   p.ai_fit IN ('yes', 'maybe')
                   OR EXISTS (SELECT 1 FROM outreach_messages m WHERE m.prospect_id = p.id AND m.status = 'draft')
@@ -1489,9 +1502,12 @@ class ProspectStore:
             ]
         return item
 
-    def list(self, *, status: str = "", campaign: str = "", min_score: int = 0, search: str = "", kind: str = "", email_filter: str = "", ai_filter: str = "", playbook: str = "", limit: int = 500) -> list[dict[str, Any]]:
+    def list(self, *, status: str = "", campaign: str = "", min_score: int = 0, search: str = "", kind: str = "", email_filter: str = "", ai_filter: str = "", playbook: str = "", scope: str = "", include_not_agency: bool = True, limit: int = 500) -> list[dict[str, Any]]:
         where = ["1=1"]
         args: list[Any] = []
+        sc = _scope_clause(scope, include_not_agency=include_not_agency)
+        if sc:
+            where.append(sc)
         if status == "active":
             where.append("status != 'dropped'")
         elif status == "due":
@@ -1579,17 +1595,23 @@ class ProspectStore:
         with self._connect() as conn:
             return [r["id"] for r in conn.execute(sql, (int(limit),))]
 
-    def counts(self) -> dict[str, Any]:
+    def counts(self, *, scope: str = "", include_not_agency: bool = True) -> dict[str, Any]:
         today = date.today().isoformat()
+        sc = _scope_clause(scope, include_not_agency=include_not_agency)
+        w_and = f" AND {sc}" if sc else ""
+        w_where = f" WHERE {sc}" if sc else ""
+        sites_sql = _scope_clause("sites")
+        ag_sql = _scope_clause("agencies", include_not_agency=False)
+        ag_all_sql = _scope_clause("agencies", include_not_agency=True)
         with self._connect() as conn:
-            by_status = {r["status"]: r["n"] for r in conn.execute("SELECT status, COUNT(*) AS n FROM prospects GROUP BY status")}
-            serious = conn.execute("SELECT COUNT(*) FROM prospects WHERE opportunity >= 4 AND status = 'new'").fetchone()[0]
+            by_status = {r["status"]: r["n"] for r in conn.execute(f"SELECT status, COUNT(*) AS n FROM prospects{w_where} GROUP BY status")}
+            serious = conn.execute(f"SELECT COUNT(*) FROM prospects WHERE opportunity >= 4 AND status = 'new'{w_and}").fetchone()[0]
             due = conn.execute(
-                "SELECT COUNT(*) FROM prospects WHERE follow_up_date != '' AND follow_up_date <= ? AND status IN ('contacted','replied','shortlist')",
+                f"SELECT COUNT(*) FROM prospects WHERE follow_up_date != '' AND follow_up_date <= ? AND status IN ('contacted','replied','shortlist'){w_and}",
                 (today,),
             ).fetchone()[0]
             suppressed = conn.execute("SELECT COUNT(*) FROM suppression_list").fetchone()[0]
-            email_bad = conn.execute("SELECT COUNT(*) FROM prospects WHERE status != 'dropped' AND email_status IN ('no_mx', 'invalid', 'disposable', 'suppressed')").fetchone()[0]
+            email_bad = conn.execute(f"SELECT COUNT(*) FROM prospects WHERE status != 'dropped' AND email_status IN ('no_mx', 'invalid', 'disposable', 'suppressed'){w_and}").fetchone()[0]
             email_unchecked = conn.execute("SELECT COUNT(*) FROM prospects WHERE status != 'dropped' AND email != '' AND email_status IN ('', 'error')").fetchone()[0]
             email_dup_groups = conn.execute("SELECT COUNT(*) FROM (SELECT email_norm FROM prospects WHERE status != 'dropped' AND email_norm != '' GROUP BY email_norm HAVING COUNT(*) > 1)").fetchone()[0]
             ai_done = conn.execute("SELECT COUNT(*) FROM prospects WHERE status != 'dropped' AND ai_status = 'done'").fetchone()[0]
@@ -1600,14 +1622,40 @@ class ProspectStore:
             ).fetchone()[0]
             campaigns = [
                 {"campaign": r["campaign"], "total": r["n"]}
-                for r in conn.execute("SELECT campaign, COUNT(*) AS n, MAX(created_at) AS last FROM prospects GROUP BY campaign ORDER BY last DESC")
+                for r in conn.execute(f"SELECT campaign, COUNT(*) AS n, MAX(created_at) AS last FROM prospects{w_where} GROUP BY campaign ORDER BY last DESC")
             ]
+            # Totaux globaux par espace (pour les pastilles de la barre latérale)
+            s_row = conn.execute(
+                f"SELECT COUNT(*) AS total, SUM(status != 'dropped') AS active, SUM(opportunity >= 4 AND status = 'new') AS serious_new "
+                f"FROM prospects WHERE {sites_sql}"
+            ).fetchone()
+            a_row = conn.execute(
+                f"SELECT COUNT(*) AS total, SUM(status != 'dropped') AS active, SUM(opportunity >= 4 AND status = 'new') AS serious_new "
+                f"FROM prospects WHERE {ag_sql}"
+            ).fetchone()
+            not_ag = conn.execute(
+                f"SELECT COUNT(*) FROM prospects WHERE {ag_all_sql} AND kind = 'not_agency' AND status != 'dropped'"
+            ).fetchone()[0]
         total = sum(by_status.values())
         return {
             "total": total, "by_status": by_status, "serious_new": serious, "follow_up_due": due,
             "suppressed": suppressed, "email_bad": email_bad, "email_unchecked": email_unchecked,
             "email_dup_groups": email_dup_groups, "ai_done": ai_done, "ai_yes": ai_yes, "ai_pending": ai_pending,
             "campaigns": campaigns,
+            "not_agency": int(not_ag or 0),
+            "scopes": {
+                "sites": {
+                    "total": int(s_row["total"] or 0),
+                    "active": int(s_row["active"] or 0),
+                    "serious_new": int(s_row["serious_new"] or 0),
+                },
+                "agencies": {
+                    "total": int(a_row["total"] or 0),
+                    "active": int(a_row["active"] or 0),
+                    "serious_new": int(a_row["serious_new"] or 0),
+                    "not_agency": int(not_ag or 0),
+                },
+            },
         }
 
     def ids_for_campaign(self, campaign: str) -> list[str]:
@@ -1640,24 +1688,48 @@ class ProspectStore:
                 )
         return sid
 
-    def list_searches(self) -> list[dict[str, Any]]:
+    def list_searches(self, *, scope: str = "") -> list[dict[str, Any]]:
+        ag_sql = _scope_clause("agencies", include_not_agency=True)
         with self._connect() as conn:
             rows = [dict(r) for r in conn.execute("SELECT * FROM searches ORDER BY COALESCE(NULLIF(last_run_at, ''), created_at) DESC")]
             stats = {
                 r["campaign"]: dict(r)
                 for r in conn.execute(
-                    """SELECT campaign, COUNT(*) AS total,
-                              SUM(opportunity >= 4 AND status != 'dropped') AS serious,
-                              SUM(status = 'new') AS untouched,
-                              SUM(status IN ('contacted', 'replied', 'client')) AS contacted
-                       FROM prospects GROUP BY campaign"""
+                    f"""SELECT campaign, COUNT(*) AS total,
+                               SUM(opportunity >= 4 AND status != 'dropped') AS serious,
+                               SUM(status = 'new') AS untouched,
+                               SUM(status IN ('contacted', 'replied', 'client')) AS contacted,
+                               SUM({ag_sql}) AS agency_rows,
+                               SUM(kind = 'not_agency') AS not_agency_rows,
+                               SUM(kind = 'agency') AS confirmed_agency_rows
+                        FROM prospects GROUP BY campaign"""
                 )
             }
+        out = []
         for row in rows:
             s = stats.get(row["label"]) or {}
-            row.update(total=int(s.get("total") or 0), serious=int(s.get("serious") or 0),
-                       untouched=int(s.get("untouched") or 0), contacted=int(s.get("contacted") or 0))
-        return rows
+            total = int(s.get("total") or 0)
+            ag_rows = int(s.get("agency_rows") or 0)
+            site_rows = total - ag_rows
+            is_agency = (
+                row.get("kind") == "agencies"
+                or row.get("trade_id") == "agences-web"
+                or (row.get("kind") == "naf" and row.get("trade_id") in ("", "agences"))
+                or (ag_rows > 0 and ag_rows >= site_rows)
+            )
+            row_scope = "agencies" if is_agency else "sites"
+            row.update(
+                total=total,
+                serious=int(s.get("serious") or 0),
+                untouched=int(s.get("untouched") or 0),
+                contacted=int(s.get("contacted") or 0),
+                not_agency=int(s.get("not_agency_rows") or 0),
+                confirmed_agencies=int(s.get("confirmed_agency_rows") or 0),
+                scope=row_scope,
+            )
+            if not scope or row_scope == scope:
+                out.append(row)
+        return out
 
     def delete_search(self, search_id: str, everything: bool = False) -> dict[str, int] | None:
         """Supprime une recherche et ses prospects jamais travaillés. `everything` : tous ses prospects.

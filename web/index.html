@@ -10,13 +10,13 @@
   <link rel="stylesheet" href="/directory.css" />
   <link rel="stylesheet" href="/channels.css" />
 </head>
-<body>
+<body class="view-is-feed">
   <div class="app-shell">
     <!-- Barre latérale -->
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="9" opacity="0.35"></circle>
             <circle cx="12" cy="12" r="5" opacity="0.65"></circle>
             <circle cx="12" cy="12" r="1.6" fill="currentColor"></circle>
@@ -31,45 +31,95 @@
 
       <nav class="nav" aria-label="Navigation principale">
         <div class="nav-group-label">Radar d'annonces</div>
+
         <button class="nav-item active" data-view="feed">
-          <span class="nav-icon">◎</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
           <span class="nav-label">Fil prioritaire</span>
           <span class="nav-badge" id="nav-badge-hot">0</span>
         </button>
+
         <button class="nav-item" data-view="crm">
-          <span class="nav-icon">▦</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="14" rx="1.5"/></svg>
+          </span>
           <span class="nav-label">Pipeline CRM</span>
           <span class="nav-badge" id="nav-badge-crm">0</span>
         </button>
+
         <button class="nav-item" data-view="capture">
-          <span class="nav-icon">⚡</span>
-          <span class="nav-label">Discord / Slack</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+          </span>
+          <span class="nav-label">Capturer un lead</span>
           <span class="nav-kbd">N</span>
         </button>
+
         <button class="nav-item" data-view="manual">
-          <span class="nav-icon">↗</span>
-          <span class="nav-label">Accès rapides</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          </span>
+          <span class="nav-label">Routine &amp; modèles</span>
         </button>
+
         <button class="nav-item" data-view="directory">
-          <span class="nav-icon">◈</span>
-          <span class="nav-label">Annuaire &amp; Canaux</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          </span>
+          <span class="nav-label">Annuaire &amp; stats</span>
         </button>
+
         <button class="nav-item" data-view="sources">
-          <span class="nav-icon">⇄</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
+          </span>
           <span class="nav-label">Sources &amp; IMAP</span>
           <span class="nav-badge nav-badge-alert" id="nav-badge-sources" hidden>0</span>
         </button>
-        <button class="nav-item" data-view="settings">
-          <span class="nav-icon">⚙</span>
-          <span class="nav-label">Profil, Offres &amp; IA</span>
+
+        <div class="nav-divider" aria-hidden="true"></div>
+        <div class="nav-group-label nav-group-prospection">Prospection directe</div>
+
+        <button class="nav-item" data-view="px-sites">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg>
+          </span>
+          <span class="nav-label">Diagnostic de sites</span>
+          <span class="nav-badge" id="nav-badge-px-sites">0</span>
         </button>
 
-        <!-- Outil à part : sa page est entièrement rendue par prospection.js -->
-        <div class="nav-group-label">Prospection</div>
-        <button class="nav-item" data-view="prospection">
-          <span class="nav-icon">⌖</span>
-          <span class="nav-label">Diagnostic de sites</span>
-          <span class="nav-badge" id="nav-badge-prospection">0</span>
+        <button class="nav-item" data-view="px-agencies">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01"/></svg>
+          </span>
+          <span class="nav-label">Agences web</span>
+          <span class="nav-badge" id="nav-badge-px-agencies">0</span>
+        </button>
+
+        <button class="nav-item" data-view="px-validation">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          </span>
+          <span class="nav-label">Validation</span>
+          <span class="nav-badge nav-badge-amber" id="nav-badge-px-validation" hidden>0</span>
+        </button>
+
+        <button class="nav-item" data-view="px-settings">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          </span>
+          <span class="nav-label">Réglages &amp; envoi</span>
+        </button>
+
+        <div class="nav-group-spacer" aria-hidden="true"></div>
+        <div class="nav-group-label">Général</div>
+
+        <button class="nav-item" data-view="settings">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </span>
+          <span class="nav-label">Profil, Offres &amp; IA</span>
         </button>
       </nav>
 
@@ -83,19 +133,19 @@
           <div class="progress-bar hidden" id="ai-progress-wrap">
             <div class="progress-fill" id="ai-progress-fill" style="width:0%"></div>
           </div>
-          <button class="btn btn-danger-ghost btn-sm full-width hidden" id="btn-stop-ai" style="margin-top:8px" title="Interrompre l'analyse IA et libérer la VRAM immédiatement">
-            ■ Stop IA (libérer VRAM)
+          <button class="btn btn-danger-ghost btn-xs full-width hidden" id="btn-stop-ai" style="margin-top:7px" title="Interrompre l'analyse IA et libérer la VRAM immédiatement">
+            Stop IA (libérer VRAM)
           </button>
           <div class="hw-line" id="hw-line"></div>
           <div class="hw-line" id="night-line"></div>
         </div>
 
         <div class="btn-row">
-          <button class="btn btn-ghost btn-sm" style="flex:1" id="btn-theme-toggle" title="Changer le thème">
+          <button class="btn btn-ghost btn-sm" style="flex:1" id="btn-theme-toggle" title="Changer le thème clair / sombre">
             ◐ Thème
           </button>
           <button class="btn btn-danger-ghost btn-sm" id="btn-shutdown-srv" title="Arrêter le service en arrière-plan">
-            ⏻ Arrêter
+            Arrêter
           </button>
         </div>
       </div>
@@ -105,15 +155,19 @@
     <main class="main">
       <header class="topbar">
         <div class="topbar-left">
-          <h1 class="page-title" id="page-title">Fil prioritaire</h1>
-          <span class="status-pill" id="collect-status-pill">Prêt</span>
+          <div class="topbar-title-row">
+            <h1 class="page-title" id="page-title">Fil prioritaire</h1>
+            <span class="workspace-tag" id="workspace-tag">Base séparée</span>
+            <span class="status-pill" id="collect-status-pill">Prêt</span>
+          </div>
+          <p class="page-subtitle" id="page-subtitle">Opportunités collectées automatiquement et triées par pertinence.</p>
         </div>
         <div class="topbar-actions">
-          <button class="btn btn-secondary" id="btn-capture-top" title="Capturer un message Discord / Slack (N)">
-            + Discord / Slack <kbd>N</kbd>
+          <button class="btn btn-secondary" id="btn-capture-top" title="Capturer un message Discord / Slack / LinkedIn (N)">
+            + Capturer <kbd>N</kbd>
           </button>
           <button class="btn btn-secondary" id="btn-export-top" title="Briefing Markdown du jour">
-            Briefing du jour
+            Briefing
           </button>
           <button class="btn btn-secondary" id="btn-analyze-top" title="Qualifier les leads avec l'IA (A)">
             Analyser IA <kbd>A</kbd>
@@ -124,7 +178,7 @@
         </div>
       </header>
 
-      <!-- Bandeau KPI -->
+      <!-- Bandeau KPI (affiché uniquement sur le Fil prioritaire) -->
       <section class="kpi-grid" id="kpi-strip">
         <button class="kpi-card kpi-hot" data-kpi="hot">
           <div class="kpi-label">Leads chauds (≥ <span id="kpi-threshold">7</span>)</div>
@@ -148,30 +202,48 @@
         </button>
       </section>
 
-      <!-- OUTIL PROSPECTION (contenu généré par prospection.js) -->
+      <!-- OUTIL PROSPECTION (rendu entièrement par prospection.js) -->
       <section class="view" id="view-prospection"></section>
 
       <!-- VUE 1 : FIL PRIORITAIRE -->
       <section class="view active" id="view-feed">
         <div class="filters-bar">
-          <div class="filter-group search-group">
-            <input type="search" id="f-search" placeholder="Rechercher (Supabase, Stripe, audit, agence…) [/]" />
-          </div>
-          <div class="filter-group pills" id="f-lang-pills" role="group" aria-label="Filtre langue">
-            <button class="pill active" data-lang="">Toutes</button>
-            <button class="pill" data-lang="fr">FR</button>
-            <button class="pill" data-lang="en">EN</button>
-            <button class="pill" data-lang="es">ES</button>
-            <button class="pill" data-lang="pt">PT</button>
-          </div>
-          <div class="filter-group">
+          <div class="filters-primary">
+            <div class="search-group">
+              <span class="search-ico" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              </span>
+              <input type="search" id="f-search" placeholder="Rechercher un mot-clé, stack, client… [/]" />
+            </div>
+            <div class="pills" id="f-lang-pills" role="group" aria-label="Filtre langue">
+              <button class="pill active" data-lang="">Toutes</button>
+              <button class="pill" data-lang="fr">FR</button>
+              <button class="pill" data-lang="en">EN</button>
+              <button class="pill" data-lang="es">ES</button>
+              <button class="pill" data-lang="pt">PT</button>
+            </div>
             <select id="f-min-score" title="Score minimum">
               <option value="0">Tous scores</option>
               <option value="4">Score ≥ 4</option>
-              <option value="6" selected>Score ≥ 6 (Pertinent)</option>
+              <option value="6" selected>Score ≥ 6</option>
               <option value="7">Score ≥ 7 (Chaud)</option>
               <option value="8">Score ≥ 8 (Prioritaire)</option>
             </select>
+            <select id="f-status" title="Statut CRM">
+              <option value="">Actifs</option>
+              <option value="new">Nouveaux</option>
+              <option value="todo">À répondre</option>
+              <option value="replied">Répondus</option>
+              <option value="talking">En discussion</option>
+              <option value="ignored">Ignorés</option>
+            </select>
+            <button class="btn btn-secondary btn-icon-only" id="f-starred-btn" type="button" title="Favoris uniquement" aria-label="Favoris uniquement">★</button>
+            <button class="btn btn-secondary" id="btn-more-filters" type="button" aria-expanded="false" aria-controls="feed-more-filters">
+              Filtres <span class="filter-count-dot hidden" id="f-more-count">0</span>
+            </button>
+          </div>
+
+          <div class="filters-secondary hidden" id="feed-more-filters">
             <select id="f-category" title="Catégorie">
               <option value="">Toutes catégories</option>
               <option value="web_project">Projet web / WordPress</option>
@@ -194,19 +266,10 @@
               <option value="30">30 jours</option>
               <option value="0">Tout</option>
             </select>
-            <select id="f-status" title="Statut CRM">
-              <option value="">Actifs (hors ignorés)</option>
-              <option value="new">Nouveaux uniquement</option>
-              <option value="todo">À répondre</option>
-              <option value="replied">Répondus</option>
-              <option value="talking">En discussion</option>
-              <option value="ignored">Ignorés</option>
-            </select>
             <select id="f-sort" title="Tri">
               <option value="score">Tri : Score</option>
               <option value="date">Tri : Date</option>
             </select>
-            <button class="btn btn-ghost btn-sm" id="f-starred-btn" title="Favoris uniquement">★</button>
           </div>
         </div>
 
@@ -220,24 +283,16 @@
 
       <!-- VUE 2 : PIPELINE CRM (KANBAN) -->
       <section class="view" id="view-crm">
-        <div class="section-intro">
-          <div>
-            <h2>Pipeline CRM</h2>
-            <p class="muted">Suis tes prises de contact, relances et propositions en cours. Clique sur une carte pour éditer les notes ou rédiger une relance.</p>
-          </div>
-        </div>
         <div class="kanban-board" id="kanban-board"></div>
       </section>
 
-      <!-- VUE 3 : CAPTURE RAPIDE DISCORD / SLACK / LINKEDIN -->
+      <!-- VUE 3 : CAPTURER UN LEAD -->
       <section class="view" id="view-capture">
         <div class="capture-layout">
           <div class="card">
-            <h2>Capture rapide Discord · Slack · LinkedIn</h2>
-            <p class="muted">
-              Pour protéger tes comptes (les <em>self-bots</em> Discord sont interdits et mènent au bannissement),
-              colle ici tout message intéressant repéré sur Discord, Slack, LinkedIn ou ForoBeta :
-              LeadRadar le qualifie instantanément, l'ajoute à ton CRM et génère une réponse prête à envoyer.
+            <h2>Nouveau message repéré</h2>
+            <p class="muted small" style="margin:0 0 14px">
+              Colle un message vu sur Discord, Slack, LinkedIn ou ForoBeta (sans self-bot, 100 % conforme) : LeadRadar le qualifie et l'ajoute au CRM.
             </p>
             <form id="capture-form" class="form-grid">
               <div class="field-row">
@@ -278,47 +333,45 @@
                 </label>
               </div>
               <label class="field">
-                <span>Titre court (optionnel — généré depuis la 1re ligne si vide)</span>
+                <span>Titre court (optionnel — repris de la 1re ligne si vide)</span>
                 <input type="text" id="cap-title" placeholder="ex. Bloqué sur RLS Supabase + webhooks Stripe sur app Lovable" />
               </label>
               <label class="field">
-                <span>Contenu du message collé *</span>
-                <textarea id="cap-body" rows="7" required placeholder="Colle ici le message complet du prospect…"></textarea>
+                <span>Contenu du message *</span>
+                <textarea id="cap-body" rows="8" required placeholder="Colle ici le message complet du prospect…"></textarea>
               </label>
               <div class="form-actions">
                 <label class="checkbox-inline">
                   <input type="checkbox" id="cap-auto-ai" checked />
-                  <span>Analyser immédiatement avec l'IA si le serveur local est actif</span>
+                  <span>Analyser tout de suite avec l'IA si active</span>
                 </label>
-                <button type="submit" class="btn btn-primary">Analyser &amp; Ajouter au CRM</button>
+                <button type="submit" class="btn btn-primary">Analyser &amp; ajouter au CRM</button>
               </div>
             </form>
           </div>
 
           <div class="capture-helpers">
             <div class="card">
-              <h3>Web Clipper Chrome (1 clic sur n'importe quel site)</h3>
-              <p class="muted small">
-                <strong>Glisse le bouton bleu ci-dessous dans ta barre de favoris Chrome</strong> (<code>Ctrl+Maj+B</code> pour l'afficher).
-                Ensuite, sur Reddit, LinkedIn, Discord Web, Indie Hackers ou Sortlist : surligne le message et clique sur le favori pour l'envoyer pré-rempli ici !
+              <h3>Web Clipper Chrome</h3>
+              <p class="muted small" style="margin:0 0 10px">
+                Glisse ce bouton dans ta barre de favoris (<code>Ctrl+Maj+B</code>), puis surligne n'importe quel message en ligne et clique dessus.
               </p>
-              <div class="btn-row" style="align-items:center">
-                <a class="btn btn-primary btn-sm" id="clipper-bookmarklet" href="#" title="Glisse-moi dans ta barre de favoris Chrome !">📌 → LeadRadar</a>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-clipper">Copier le code du favori</button>
+              <div class="btn-row">
+                <a class="btn btn-primary btn-sm" id="clipper-bookmarklet" href="#" title="Glisse-moi dans ta barre de favoris Chrome">→ LeadRadar</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-clipper">Copier le code</button>
               </div>
             </div>
 
             <div class="card">
-              <h3>Pack Mots-clés Slack (1 clic)</h3>
-              <p class="muted small">
-                Dans Slack : <em>Préférences → Notifications → Mes mots-clés</em>. Colle cette liste pour être notifié en temps réel sur No-Code France &amp; tes autres workspaces.
-                Tu peux modifier la liste ici (mots séparés par des virgules) :
+              <h3>Mots-clés Slack</h3>
+              <p class="muted small" style="margin:0 0 8px">
+                À coller dans Slack → <em>Préférences → Notifications → Mes mots-clés</em> (séparés par des virgules).
               </p>
-              <textarea id="slack-keywords-box" class="code-textarea" rows="4" maxlength="2000" aria-label="Mots-clés Slack, séparés par des virgules"></textarea>
+              <textarea id="slack-keywords-box" class="code-textarea" rows="5" maxlength="2000" aria-label="Mots-clés Slack, séparés par des virgules"></textarea>
               <div class="btn-row chan-actions">
-                <button class="btn btn-secondary btn-sm" id="btn-copy-slack">Copier les mots-clés Slack</button>
+                <button class="btn btn-secondary btn-sm" id="btn-copy-slack">Copier</button>
                 <button class="btn btn-primary btn-sm hidden" type="button" id="chan-slack-save">Enregistrer</button>
-                <button class="btn btn-ghost btn-sm hidden" type="button" id="chan-slack-reset">Revenir à la liste d'origine</button>
+                <button class="btn btn-ghost btn-sm hidden" type="button" id="chan-slack-reset">Réinitialiser</button>
               </div>
             </div>
 
@@ -327,499 +380,553 @@
                 <h3>Recherches rapides Discord</h3>
                 <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="discord">Modifier</button>
               </div>
-              <p class="muted small">Copie et colle directement dans la barre de recherche de tes serveurs Discord (Supabase, Lovable, Bolt…) :</p>
               <div id="discord-queries-list" class="queries-list"></div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- VUE 3B : ACCÈS RAPIDES (SOURCES NON AUTOMATISABLES) -->
+      <!-- VUE 4 : ROUTINE & MODÈLES (SOUS-ONGLETS) -->
       <section class="view" id="view-manual">
-        <div class="section-intro">
-          <div>
-            <h2>Accès rapides — Sources manuelles &amp; prospection</h2>
-            <p class="muted">
-              Toutes les sources qui ne peuvent pas être collectées automatiquement, classées par routine.
-              Les liens s'ouvrent dans ton Chrome principal ; dès que tu repères un besoin, appuie sur <kbd>N</kbd> pour le capturer dans LeadRadar.
-            </p>
+        <div class="subtabs-bar" data-tabgroup="manual">
+          <div class="subtabs" role="tablist">
+            <button class="subtab active" role="tab" data-tab="daily">
+              Routine quotidienne <span class="subtab-badge" id="manual-daily-badge">0/0</span>
+            </button>
+            <button class="subtab" role="tab" data-tab="outreach">
+              Repérage manuel &amp; modèles
+            </button>
+            <button class="subtab" role="tab" data-tab="setup">
+              Setup plateformes IMAP <span class="subtab-badge" id="manual-setup-badge">0/0</span>
+            </button>
           </div>
-          <div class="btn-row">
-            <a class="btn btn-secondary btn-sm" id="clipper-bookmarklet-manual" href="#" title="Glisse ce bouton dans ta barre de favoris Chrome !">📌 Favori → LeadRadar</a>
-            <button class="btn btn-secondary btn-sm" id="btn-reset-daily">Réinitialiser le jour</button>
-            <button class="btn btn-primary btn-sm" id="btn-manual-capture">⚡ Capturer un lead <kbd>N</kbd></button>
-          </div>
-        </div>
-
-        <!-- Routine quotidienne (10-15 min/jour) -->
-        <div class="manual-daily-grid">
-          <div class="card">
-            <div class="card-header-row">
-              <h3>1. Discord &amp; Slack</h3>
-              <div class="chan-head-tools">
-                <span class="badge">5 min/jour</span>
-                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="daily_chat">Modifier</button>
-              </div>
-            </div>
-            <div id="manual-daily-chat" class="quick-links-list"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-header-row">
-              <h3>2. Reddit (trié par New)</h3>
-              <div class="chan-head-tools">
-                <span class="badge">5 min/jour</span>
-                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="daily_reddit">Modifier</button>
-              </div>
-            </div>
-            <div id="manual-daily-reddit" class="quick-links-list"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-header-row">
-              <h3>3. Fondateurs &amp; E-commerce</h3>
-              <div class="chan-head-tools">
-                <span class="badge">5 min/jour</span>
-                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="daily_communities">Modifier</button>
-              </div>
-            </div>
-            <div id="manual-daily-communities" class="quick-links-list"></div>
+          <div class="subtabs-tools">
+            <a class="btn btn-ghost btn-sm" id="clipper-bookmarklet-manual" href="#" title="Glisse ce bouton dans ta barre de favoris Chrome">Favori → LeadRadar</a>
+            <button class="btn btn-secondary btn-sm" id="btn-reset-daily" type="button">Réinitialiser le jour</button>
+            <button class="btn btn-primary btn-sm hidden" id="btn-manual-capture" type="button">+ Capturer</button>
           </div>
         </div>
 
-        <!-- Prospection Agences & Startups + Modèles prêts à copier -->
-        <div class="manual-outreach-grid">
-          <div class="card">
-            <div class="card-header-row">
-              <h3>4. Agences web, Marque blanche &amp; Reprises</h3>
-              <div class="chan-head-tools">
-                <span class="badge badge-cat-agency_partner">2× / semaine</span>
-                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="weekly_agencies">Modifier</button>
-              </div>
-            </div>
-            <p class="muted small" style="margin-top:0">Cible 5 agences le mardi + 5 le jeudi (Design / SEO / Webflow / Framer) et ajoute chaque prise de contact dans ton CRM.</p>
-            <div id="manual-weekly-agencies" class="quick-links-list"></div>
+        <div class="subpanel" data-panel="manual:daily">
+          <div class="daily-progress-strip">
+            <span class="small muted num" id="daily-progress-text">0 / 0 canaux consultés aujourd'hui</span>
+            <div class="progress-bar"><div class="progress-fill" id="daily-progress-bar" style="width:0%"></div></div>
           </div>
+          <div class="manual-daily-grid">
+            <div class="card">
+              <div class="card-header-row">
+                <h3>1. Discord &amp; Slack</h3>
+                <div class="chan-head-tools">
+                  <span class="badge">5 min</span>
+                  <button class="btn btn-ghost btn-xs" type="button" data-chan-edit="daily_chat">Modifier</button>
+                </div>
+              </div>
+              <div id="manual-daily-chat" class="quick-links-list"></div>
+            </div>
 
-          <div class="card">
-            <div class="card-header-row">
-              <h3>Modèles d'approche directs (prêts à copier)</h3>
-              <div class="pills" id="outreach-lang-pills">
-                <button class="pill active" data-olang="fr">FR</button>
-                <button class="pill" data-olang="en">EN</button>
-                <button class="pill" data-olang="es">ES</button>
-                <button class="pill" data-olang="pt">PT</button>
+            <div class="card">
+              <div class="card-header-row">
+                <h3>2. Reddit (New)</h3>
+                <div class="chan-head-tools">
+                  <span class="badge">5 min</span>
+                  <button class="btn btn-ghost btn-xs" type="button" data-chan-edit="daily_reddit">Modifier</button>
+                </div>
+              </div>
+              <div id="manual-daily-reddit" class="quick-links-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h3>3. Fondateurs &amp; E-com</h3>
+                <div class="chan-head-tools">
+                  <span class="badge">5 min</span>
+                  <button class="btn btn-ghost btn-xs" type="button" data-chan-edit="daily_communities">Modifier</button>
+                </div>
+              </div>
+              <div id="manual-daily-communities" class="quick-links-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="subpanel hidden" data-panel="manual:outreach">
+          <div class="manual-outreach-grid">
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h3>Annuaires d'agences (repérage manuel)</h3>
+                  <p class="muted small">Sortlist, Clutch, Webflow — veille manuelle hors base Prospection.</p>
+                </div>
+                <div class="chan-head-tools">
+                  <span class="badge badge-cat-agency_partner">2× / sem.</span>
+                  <button class="btn btn-ghost btn-xs" type="button" data-chan-edit="weekly_agencies">Modifier</button>
+                </div>
+              </div>
+              <div id="manual-weekly-agencies" class="quick-links-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h3>Modèles d'approche directs</h3>
+                <div class="pills" id="outreach-lang-pills">
+                  <button class="pill active" data-olang="fr">FR</button>
+                  <button class="pill" data-olang="en">EN</button>
+                  <button class="pill" data-olang="es">ES</button>
+                  <button class="pill" data-olang="pt">PT</button>
+                </div>
+              </div>
+              <div class="form-grid">
+                <div>
+                  <div class="card-header-row" style="margin-bottom:6px">
+                    <input type="text" class="chan-tpl-title" id="tpl-agency-title" maxlength="120" aria-label="Titre du modèle agence" />
+                    <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-agency" type="button">Copier</button>
+                  </div>
+                  <textarea id="tpl-agency-body" rows="6" maxlength="4000" aria-label="Message du modèle agence"></textarea>
+                  <div class="btn-row chan-actions">
+                    <button class="btn btn-primary btn-sm hidden" type="button" data-chan-tpl-save="agency">Enregistrer</button>
+                    <button class="btn btn-ghost btn-sm hidden" type="button" data-chan-tpl-reset="agency">Réinitialiser</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="card-header-row" style="margin-bottom:6px">
+                    <input type="text" class="chan-tpl-title" id="tpl-funding-title" maxlength="120" aria-label="Titre du modèle startup" />
+                    <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-funding" type="button">Copier</button>
+                  </div>
+                  <textarea id="tpl-funding-body" rows="6" maxlength="4000" aria-label="Message du modèle startup"></textarea>
+                  <div class="btn-row chan-actions">
+                    <button class="btn btn-primary btn-sm hidden" type="button" data-chan-tpl-save="funding">Enregistrer</button>
+                    <button class="btn btn-ghost btn-sm hidden" type="button" data-chan-tpl-reset="funding">Réinitialiser</button>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="form-grid">
+          </div>
+        </div>
+
+        <div class="subpanel hidden" data-panel="manual:setup">
+          <div class="card">
+            <div class="card-header-row" style="flex-wrap:wrap">
               <div>
-                <div class="card-header-row" style="margin-bottom:6px">
-                  <input type="text" class="chan-tpl-title" id="tpl-agency-title" maxlength="120" aria-label="Titre du modèle" />
-                  <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-agency">Copier</button>
-                </div>
-                <textarea id="tpl-agency-body" rows="6" maxlength="4000" aria-label="Message du modèle"></textarea>
-                <div class="btn-row chan-actions">
-                  <button class="btn btn-primary btn-sm hidden" type="button" data-chan-tpl-save="agency">Enregistrer ce modèle</button>
-                  <button class="btn btn-ghost btn-sm hidden" type="button" data-chan-tpl-reset="agency">Revenir au modèle d'origine</button>
-                </div>
+                <h3>Plateformes freelances, sélectives &amp; nearshore</h3>
+                <p class="muted small">Coche chaque plateforme une fois ton profil créé et l'alerte e-mail activée (setup unique → IMAP).</p>
               </div>
-              <div>
-                <div class="card-header-row" style="margin-bottom:6px">
-                  <input type="text" class="chan-tpl-title" id="tpl-funding-title" maxlength="120" aria-label="Titre du modèle" />
-                  <button class="btn btn-secondary btn-sm" id="btn-copy-tpl-funding">Copier</button>
+              <div class="btn-row">
+                <span class="badge s-high" id="imap-setup-progress">0 / 0 configurées</span>
+                <div class="pills" id="setup-lang-pills">
+                  <button class="pill active" data-slang="">Toutes</button>
+                  <button class="pill" data-slang="FR">FR</button>
+                  <button class="pill" data-slang="EN">EN</button>
+                  <button class="pill" data-slang="ES">ES</button>
+                  <button class="pill" data-slang="PT">PT</button>
                 </div>
-                <textarea id="tpl-funding-body" rows="6" maxlength="4000" aria-label="Message du modèle"></textarea>
-                <div class="btn-row chan-actions">
-                  <button class="btn btn-primary btn-sm hidden" type="button" data-chan-tpl-save="funding">Enregistrer ce modèle</button>
-                  <button class="btn btn-ghost btn-sm hidden" type="button" data-chan-tpl-reset="funding">Revenir au modèle d'origine</button>
-                </div>
+                <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="setup_imap">Modifier</button>
               </div>
             </div>
-          </div>
-        </div>
-
-        <!-- Setup unique : Plateformes IMAP & Sélectives -->
-        <div class="card">
-          <div class="card-header-row" style="flex-wrap:wrap">
-            <div>
-              <h3>5. Plateformes Freelances, Sélectives &amp; Nearshore (Setup 1 fois → IMAP)</h3>
-              <p class="muted small" style="margin:2px 0 0">Coche chaque plateforme une fois ton profil créé et l'alerte e-mail activée (objectif : 2 par jour sur 10 jours).</p>
+            <div class="progress-bar" style="margin-bottom:14px">
+              <div class="progress-fill" id="imap-setup-bar" style="width:0%"></div>
             </div>
-            <div class="btn-row" style="align-items:center">
-              <span class="badge s-high" id="imap-setup-progress">0 / 0 configurées</span>
-              <div class="pills" id="setup-lang-pills">
-                <button class="pill active" data-slang="">Toutes</button>
-                <button class="pill" data-slang="FR">FR</button>
-                <button class="pill" data-slang="EN">EN</button>
-                <button class="pill" data-slang="ES">ES</button>
-                <button class="pill" data-slang="PT">PT</button>
-              </div>
-              <button class="btn btn-ghost btn-sm" type="button" data-chan-edit="setup_imap">Modifier</button>
-            </div>
+            <div id="manual-setup-imap" class="setup-imap-grid"></div>
           </div>
-          <div class="progress-bar" style="margin-bottom:14px">
-            <div class="progress-fill" id="imap-setup-bar" style="width:0%"></div>
-          </div>
-          <div id="manual-setup-imap" class="setup-imap-grid"></div>
         </div>
       </section>
 
-      <!-- VUE 4 : ANNUAIRE & CANAUX -->
+      <!-- VUE 5 : ANNUAIRE & STATS (SOUS-ONGLETS) -->
       <section class="view" id="view-directory">
-        <div class="section-intro">
-          <div>
-            <h2>Annuaire des communautés &amp; performance</h2>
-            <p class="muted">Tes communautés, annuaires et canaux, à compléter et à ranger comme tu veux, et les statistiques des sources les plus productives sur les 7 derniers jours.</p>
-          </div>
-          <!-- Langues présentes dans l'annuaire : rempli par directory.js -->
-          <div class="pills" id="dir-lang-pills"></div>
-        </div>
-
-        <div class="card" id="source-perf-card">
-          <h3>Performance des sources (7 derniers jours)</h3>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Source</th>
-                  <th>Total</th>
-                  <th>Leads chauds</th>
-                  <th>Engagés (CRM)</th>
-                  <th>Gagnés</th>
-                </tr>
-              </thead>
-              <tbody id="source-perf-body"></tbody>
-            </table>
+        <div class="subtabs-bar" data-tabgroup="directory">
+          <div class="subtabs" role="tablist">
+            <button class="subtab active" role="tab" data-tab="links">Communautés &amp; canaux</button>
+            <button class="subtab" role="tab" data-tab="perf">Performance des sources (7j)</button>
           </div>
         </div>
 
-        <!-- Recherche, ajout et mode modification : rendus par directory.js -->
-        <div id="dir-toolbar" class="dirx-toolbar"></div>
-        <div id="directory-groups" class="directory-groups"></div>
-      </section>
+        <div class="subpanel" data-panel="directory:links">
+          <div class="dirx-filter-bar">
+            <div class="pills" id="dir-lang-pills"></div>
+            <div id="dir-toolbar" class="dirx-toolbar"></div>
+          </div>
+          <div id="directory-groups" class="directory-groups"></div>
+        </div>
 
-      <!-- VUE 5 : SOURCES & IMAP -->
-      <section class="view" id="view-sources">
-        <div class="sources-grid">
-          <div class="card">
-            <div class="card-header-row">
-              <div>
-                <h2>Sources automatiques</h2>
-                <p class="muted small">Active, désactive ou rafraîchis chaque source individuellement.</p>
-              </div>
-              <button class="btn btn-primary btn-sm" id="btn-collect-sources">Tout collecter</button>
-            </div>
+        <div class="subpanel hidden" data-panel="directory:perf">
+          <div class="card" id="source-perf-card" style="padding:0;overflow:hidden">
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Actif</th>
                     <th>Source</th>
-                    <th>Type</th>
-                    <th>Langue</th>
+                    <th class="col-num">Total</th>
+                    <th>Leads chauds</th>
+                    <th class="col-num">Engagés (CRM)</th>
+                    <th class="col-num">Gagnés</th>
+                  </tr>
+                </thead>
+                <tbody id="source-perf-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VUE 6 : SOURCES & IMAP (SOUS-ONGLETS, TABLEAU PLEINE LARGEUR) -->
+      <section class="view" id="view-sources">
+        <div class="subtabs-bar" data-tabgroup="sources">
+          <div class="subtabs" role="tablist">
+            <button class="subtab active" role="tab" data-tab="auto">
+              Sources automatiques <span class="subtab-badge" id="src-tab-count">0</span>
+            </button>
+            <button class="subtab" role="tab" data-tab="imap">
+              Alertes e-mail (IMAP) <span class="badge" id="imap-last-run-badge">Non connecté</span>
+            </button>
+            <button class="subtab" role="tab" data-tab="reddit">
+              Reddit OAuth2 <span class="badge" id="reddit-oauth-badge">Non connecté</span>
+            </button>
+          </div>
+          <div class="subtabs-tools">
+            <button class="btn btn-secondary btn-sm" id="btn-open-add-source" type="button">+ Ajouter une source</button>
+            <button class="btn btn-primary btn-sm hidden" id="btn-collect-sources" type="button">Tout collecter</button>
+          </div>
+        </div>
+
+        <div class="subpanel" data-panel="sources:auto">
+          <div class="sources-toolbar">
+            <input type="search" id="src-search" placeholder="Filtrer par nom ou identifiant…" />
+            <div class="pills" id="src-filter-pills" role="group" aria-label="Filtrer les sources">
+              <button class="pill active" data-sfilter="all">Toutes</button>
+              <button class="pill" data-sfilter="enabled">Actives</button>
+              <button class="pill" data-sfilter="alert">En alerte</button>
+              <button class="pill" data-sfilter="disabled">Désactivées</button>
+            </div>
+          </div>
+          <div class="card" style="padding:0;overflow:hidden">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:52px">Actif</th>
+                    <th>Source</th>
+                    <th style="width:120px">Type</th>
+                    <th style="width:80px">Langue</th>
                     <th>Dernier état</th>
-                    <th>Actions</th>
+                    <th class="col-actions" style="width:160px">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="sources-table-body"></tbody>
               </table>
             </div>
           </div>
+        </div>
 
-          <div class="sources-side">
-            <div class="card">
-              <h3>Ajouter une source</h3>
-              <form id="add-source-form" class="form-grid">
-                <label class="field">
-                  <span>Type</span>
-                  <select id="ns-type">
-                    <option value="discourse">Forum Discourse (.json / .rss)</option>
-                    <option value="reddit">Subreddit Reddit</option>
-                    <option value="rss">Flux RSS / Atom</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span>Nom affiché</span>
-                  <input type="text" id="ns-name" required placeholder="ex. Laravel Forum · Jobs" />
-                </label>
-                <div class="field-row">
-                  <label class="field">
-                    <span>Langue</span>
-                    <select id="ns-lang">
-                      <option value="en">EN</option>
-                      <option value="fr">FR</option>
-                      <option value="es">ES</option>
-                      <option value="pt">PT</option>
-                    </select>
-                  </label>
-                  <label class="field">
-                    <span>Catégorie par défaut</span>
-                    <select id="ns-cat">
-                      <option value="freelance">Mission / Freelance</option>
-                      <option value="web_project">Projet web / WordPress</option>
-                      <option value="ai_rescue">Sauvetage IA</option>
-                      <option value="audit_legacy">Audit / Legacy</option>
-                      <option value="automation_api">API / Auto</option>
-                    </select>
-                  </label>
-                </div>
-                <label class="field" id="ns-field-base">
-                  <span>URL de base Discourse</span>
-                  <input type="url" id="ns-base-url" placeholder="https://forum.exemple.com" />
-                </label>
-                <label class="field" id="ns-field-path">
-                  <span>Chemin JSON (optionnel)</span>
-                  <input type="text" id="ns-path" value="/latest.json" placeholder="/c/jobs/21.json" />
-                </label>
-                <label class="field hidden" id="ns-field-sub">
-                  <span>Subreddit</span>
-                  <input type="text" id="ns-subreddit" placeholder="ex. webdev (sans r/)" />
-                </label>
-                <label class="field hidden" id="ns-field-url">
-                  <span>URL du flux RSS / Atom</span>
-                  <input type="url" id="ns-rss-url" placeholder="https://exemple.com/feed.xml" />
-                </label>
-                <button type="submit" class="btn btn-secondary">Ajouter la source</button>
-              </form>
-            </div>
+        <div class="subpanel hidden" data-panel="sources:imap">
+          <div class="info-hint">
+            <span><strong>Réception uniquement :</strong> ce compte lit tes alertes e-mail (Malt, Free-Work, Comet, Arc.dev, Lemon.io, Toptal…) pour alimenter le Radar. Pour l'envoi d'e-mails de prospection directe, utilise <strong>Prospection → Réglages</strong>.</span>
+          </div>
+          <div class="card narrow-card">
+            <h2>Alertes e-mail (IMAP SSL)</h2>
+            <p class="muted small" style="margin:0 0 14px">
+              Tes identifiants restent stockés uniquement en local dans <code>config.json</code>.
+            </p>
+            <form id="imap-form" class="form-grid">
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <span class="toggle-title">Activer l'ingestion IMAP lors des collectes</span>
+                  <span class="toggle-desc">Lit les nouveaux messages d'alerte à chaque actualisation.</span>
+                </span>
+                <input type="checkbox" class="toggle-switch" id="imap-enabled" />
+              </label>
 
-            <div class="card">
-              <div class="card-header-row">
-                <h3>Reddit OAuth2 officiel (8 subreddits)</h3>
-                <span class="badge" id="reddit-oauth-badge">Non connecté</span>
+              <label class="field">
+                <span>Fournisseur e-mail (pré-remplissage rapide)</span>
+                <select id="imap-preset">
+                  <option value="">Choisir un fournisseur…</option>
+                  <option value="gmail">Gmail / Google Workspace (imap.gmail.com:993)</option>
+                  <option value="outlook">Outlook / Hotmail / Live (outlook.office365.com:993)</option>
+                  <option value="infomaniak">Infomaniak (mail.infomaniak.com:993)</option>
+                  <option value="ovh">OVHcloud Mail (ssl0.ovh.net:993)</option>
+                  <option value="yahoo">Yahoo Mail (imap.mail.yahoo.com:993)</option>
+                </select>
+              </label>
+              <div class="muted small" id="imap-preset-help"></div>
+
+              <div class="field-row">
+                <label class="field">
+                  <span>Hôte IMAP</span>
+                  <input type="text" id="imap-host" placeholder="imap.gmail.com" />
+                </label>
+                <label class="field" style="max-width:120px">
+                  <span>Port</span>
+                  <input type="number" id="imap-port" value="993" />
+                </label>
               </div>
-              <p class="muted small">
-                Uniquement si tu possèdes déjà une app OAuth validée sur
-                <a href="https://www.reddit.com/prefs/apps" target="_blank" rel="noopener">reddit.com/prefs/apps ↗</a>
-                <em>(Reddit bloque désormais la création libre de nouvelles apps via sa Responsible Builder Policy — sinon utilise le fil combiné 1 clic dans <strong>↗ Accès rapides</strong>)</em>.
-              </p>
-              <form id="reddit-form" class="form-grid">
-                <label class="checkbox-inline">
-                  <input type="checkbox" id="red-enabled" />
-                  <span>Activer les 8 subreddits Reddit via OAuth2 officiel</span>
-                </label>
-                <div class="field-row">
-                  <label class="field">
-                    <span>Client ID (sous le nom de l'app)</span>
-                    <input type="text" id="red-client-id" placeholder="ex. AbC123xYz..." />
-                  </label>
-                  <label class="field">
-                    <span>Pseudo Reddit (optionnel)</span>
-                    <input type="text" id="red-username" placeholder="ex. ton_pseudo" />
-                  </label>
-                </div>
-                <label class="field">
-                  <span>Client Secret <span id="red-secret-hint" class="muted"></span></span>
-                  <input type="password" id="red-client-secret" placeholder="Laisse vide pour conserver l'existant" autocomplete="new-password" />
-                </label>
-                <div class="muted small" id="red-test-result"></div>
-                <div class="form-actions">
-                  <div class="btn-row">
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-test-reddit">Tester</button>
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-collect-reddit">Collecter Reddit</button>
-                  </div>
-                  <button type="submit" class="btn btn-primary btn-sm">Enregistrer Reddit</button>
-                </div>
-              </form>
-            </div>
-
-            <div class="card">
-              <div class="card-header-row">
-                <h3>Alertes E-mail (IMAP SSL)</h3>
-                <span class="badge" id="imap-last-run-badge">Non connecté</span>
-              </div>
-              <p class="muted small">
-                Connecte tes alertes Malt, Free-Work, Comet, Arc.dev, Lemon.io, Toptal, Get on Brd ou ForoBeta en local (tes identifiants restent uniquement dans <code>config.json</code> sur ton PC).
-              </p>
-              <form id="imap-form" class="form-grid">
-                <label class="field">
-                  <span>Fournisseur e-mail (pré-remplissage rapide)</span>
-                  <select id="imap-preset">
-                    <option value="">Choisir un fournisseur…</option>
-                    <option value="gmail">Gmail / Google Workspace (imap.gmail.com:993)</option>
-                    <option value="outlook">Outlook / Hotmail / Live (outlook.office365.com:993)</option>
-                    <option value="infomaniak">Infomaniak (mail.infomaniak.com:993)</option>
-                    <option value="ovh">OVHcloud Mail (ssl0.ovh.net:993)</option>
-                    <option value="yahoo">Yahoo Mail (imap.mail.yahoo.com:993)</option>
-                  </select>
-                </label>
-                <div class="muted small" id="imap-preset-help"></div>
-                <label class="checkbox-inline">
-                  <input type="checkbox" id="imap-enabled" />
-                  <span>Activer l'ingestion IMAP lors des collectes</span>
-                </label>
-                <div class="field-row">
-                  <label class="field">
-                    <span>Hôte IMAP</span>
-                    <input type="text" id="imap-host" placeholder="imap.gmail.com" />
-                  </label>
-                  <label class="field">
-                    <span>Port</span>
-                    <input type="number" id="imap-port" value="993" />
-                  </label>
-                </div>
+              <div class="field-row">
                 <label class="field">
                   <span>Adresse e-mail</span>
                   <input type="email" id="imap-user" placeholder="toi@gmail.com" />
                 </label>
                 <label class="field">
                   <span>Mot de passe d'application <span id="imap-pwd-hint" class="muted"></span></span>
-                  <input type="password" id="imap-pass" placeholder="Mot de passe d'application (16 caractères sur Gmail)" autocomplete="new-password" />
+                  <input type="password" id="imap-pass" placeholder="Laisse vide pour conserver" autocomplete="new-password" />
                 </label>
-                <div class="field-row">
-                  <label class="field">
-                    <span>Dossier / Libellé</span>
-                    <input type="text" id="imap-folder" value="INBOX" placeholder="INBOX ou LeadRadar" />
-                  </label>
-                  <label class="field">
-                    <span>Jours à lire</span>
-                    <input type="number" id="imap-days" value="14" min="1" max="60" />
-                  </label>
-                </div>
+              </div>
+              <div class="field-row">
                 <label class="field">
-                  <span>Domaines expéditeurs autorisés (1 par ligne — laisse vide si tu utilises un libellé dédié <code>LeadRadar</code>)</span>
-                  <textarea id="imap-senders" rows="4"></textarea>
+                  <span>Dossier / Libellé</span>
+                  <input type="text" id="imap-folder" value="INBOX" placeholder="INBOX ou LeadRadar" />
                 </label>
-                <div class="form-actions">
+                <label class="field" style="max-width:150px">
+                  <span>Jours à lire</span>
+                  <input type="number" id="imap-days" value="14" min="1" max="60" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Domaines expéditeurs autorisés (1 par ligne — vide si libellé dédié <code>LeadRadar</code>)</span>
+                <textarea id="imap-senders" rows="4"></textarea>
+              </label>
+              <div class="imap-status-msg muted small" id="imap-test-result"></div>
+              <div class="form-actions">
+                <div class="btn-row">
                   <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-email-filter">Copier le filtre Gmail / Outlook</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-test-imap">Tester</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-collect-imap">Collecter IMAP</button>
                 </div>
-                <div class="imap-status-msg muted small" id="imap-test-result"></div>
-                <div class="form-actions">
-                  <div class="btn-row">
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-test-imap">Tester</button>
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-collect-imap">Collecter IMAP</button>
-                  </div>
-                  <button type="submit" class="btn btn-primary btn-sm">Enregistrer IMAP</button>
+                <button type="submit" class="btn btn-primary btn-sm">Enregistrer IMAP</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="subpanel hidden" data-panel="sources:reddit">
+          <div class="card narrow-card">
+            <h2>Reddit OAuth2 officiel (8 subreddits)</h2>
+            <p class="muted small" style="margin:0 0 14px">
+              Uniquement si tu possèdes déjà une app OAuth validée sur
+              <a href="https://www.reddit.com/prefs/apps" target="_blank" rel="noopener">reddit.com/prefs/apps ↗</a>.
+              Sinon utilise le fil combiné en 1 clic dans <strong>Routine &amp; modèles</strong>.
+            </p>
+            <form id="reddit-form" class="form-grid">
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <span class="toggle-title">Activer les 8 subreddits Reddit via OAuth2</span>
+                  <span class="toggle-desc">Synchronise automatiquement les sources Reddit lors de la collecte.</span>
+                </span>
+                <input type="checkbox" class="toggle-switch" id="red-enabled" />
+              </label>
+              <div class="field-row">
+                <label class="field">
+                  <span>Client ID</span>
+                  <input type="text" id="red-client-id" placeholder="ex. AbC123xYz..." />
+                </label>
+                <label class="field">
+                  <span>Pseudo Reddit (optionnel)</span>
+                  <input type="text" id="red-username" placeholder="ex. ton_pseudo" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Client Secret <span id="red-secret-hint" class="muted"></span></span>
+                <input type="password" id="red-client-secret" placeholder="Laisse vide pour conserver l'existant" autocomplete="new-password" />
+              </label>
+              <div class="muted small" id="red-test-result"></div>
+              <div class="form-actions">
+                <div class="btn-row">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-test-reddit">Tester</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-collect-reddit">Collecter Reddit</button>
                 </div>
-              </form>
-            </div>
+                <button type="submit" class="btn btn-primary btn-sm">Enregistrer Reddit</button>
+              </div>
+            </form>
           </div>
         </div>
       </section>
 
-      <!-- VUE 6 : PROFIL, OFFRES & IA -->
+      <!-- VUE 7 : PROFIL, OFFRES & IA (SOUS-ONGLETS) -->
       <section class="view" id="view-settings">
-        <form id="settings-form" class="settings-grid">
-          <div class="card">
-            <h2>Ton profil Senior (lu par l'IA)</h2>
-            <p class="muted small">L'IA utilise ce profil pour évaluer chaque lead et rédiger tes brouillons de réponses. Modifier le profil réinitialise les anciennes notes IA.</p>
-            <textarea id="cfg-profile" rows="10"></textarea>
-
-            <h3 style="margin-top:1.25rem">Tes offres phares</h3>
-            <div id="offers-editor" class="offers-editor"></div>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-add-offer">+ Ajouter une offre</button>
+        <form id="settings-form">
+          <div class="subtabs-bar" data-tabgroup="settings">
+            <div class="subtabs" role="tablist">
+              <button type="button" class="subtab active" role="tab" data-tab="profile">Profil &amp; offres</button>
+              <button type="button" class="subtab" role="tab" data-tab="auto">Automatisation &amp; nuit</button>
+              <button type="button" class="subtab" role="tab" data-tab="ai">Moteur IA &amp; seuils</button>
+            </div>
+            <div class="subtabs-tools">
+              <button type="submit" class="btn btn-primary btn-sm">Enregistrer la configuration</button>
+            </div>
           </div>
 
-          <div class="card">
-            <h2>Moteur IA &amp; Automatisation (Mode Nuit)</h2>
-            <p class="muted small">
-              Compatible avec ton serveur local Ajean (<code>http://127.0.0.1:8081/v1</code>) ou toute API compatible OpenAI.
-              En <strong>Mode Nuit</strong>, LeadRadar collecte tout, qualifie par IA et prépare les brouillons du Top 10 pendant que tu dors, puis coupe <code>llama-server</code> pour libérer ta VRAM.
-            </p>
-            <div class="form-grid">
-              <div class="ai-kv" style="margin-bottom:4px">
-                <div class="ai-kv-label">Automatisation &amp; Routine de nuit</div>
-                <div class="form-grid" style="margin-top:8px">
-                  <label class="checkbox-inline">
-                    <input type="checkbox" id="cfg-auto-collect" />
-                    <span>Collecte automatique périodique en arrière-plan</span>
+          <div class="subpanel" data-panel="settings:profile">
+            <div class="settings-stack">
+              <div class="card">
+                <h2>Profil Senior (lu par l'IA)</h2>
+                <p class="muted small" style="margin:0 0 10px">
+                  Utilisé pour noter chaque annonce et rédiger tes brouillons. Modifier le profil réinitialise les anciennes notes IA.
+                </p>
+                <textarea id="cfg-profile" rows="8"></textarea>
+              </div>
+
+              <div class="card">
+                <div class="card-header-row">
+                  <div>
+                    <h2>Offres phares</h2>
+                    <p class="muted small">L'IA s'appuie sur ces offres pour recommander le bon angle de réponse.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-add-offer">+ Ajouter une offre</button>
+                </div>
+                <div id="offers-editor" class="offers-editor"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subpanel hidden" data-panel="settings:auto">
+            <div class="settings-two-col">
+              <div class="card">
+                <h2>Collecte &amp; fenêtre</h2>
+                <div class="form-grid" style="margin-top:12px">
+                  <label class="toggle-row">
+                    <span class="toggle-copy">
+                      <span class="toggle-title">Collecte automatique périodique</span>
+                      <span class="toggle-desc">Interroge tes sources en arrière-plan.</span>
+                    </span>
+                    <input type="checkbox" class="toggle-switch" id="cfg-auto-collect" />
                   </label>
-                  <label class="checkbox-inline">
-                    <input type="checkbox" id="cfg-auto-analyze" />
-                    <span>Lancer automatiquement l'analyse IA après chaque collecte avec nouveautés</span>
+                  <label class="toggle-row">
+                    <span class="toggle-copy">
+                      <span class="toggle-title">Analyser après chaque collecte</span>
+                      <span class="toggle-desc">Lance l'IA dès que de nouvelles annonces arrivent.</span>
+                    </span>
+                    <input type="checkbox" class="toggle-switch" id="cfg-auto-analyze" />
                   </label>
-                  <label class="checkbox-inline">
-                    <input type="checkbox" id="cfg-quit-when-closed" />
-                    <span>Arrêter LeadRadar et son <code>llama-server</code> quand je ferme la fenêtre (✕)</span>
+                  <label class="toggle-row">
+                    <span class="toggle-copy">
+                      <span class="toggle-title">Arrêter à la fermeture de la fenêtre</span>
+                      <span class="toggle-desc">Coupe LeadRadar et son <code>llama-server</code> temporaire.</span>
+                    </span>
+                    <input type="checkbox" class="toggle-switch" id="cfg-quit-when-closed" />
                   </label>
-                  <label class="checkbox-inline">
-                    <input type="checkbox" id="cfg-night-enabled" />
-                    <span>Activer la routine nocturne (collecte + IA + brouillons + tâche Windows)</span>
+                  <label class="field">
+                    <span>Mode d'ouverture</span>
+                    <select id="cfg-open-mode">
+                      <option value="app">Fenêtre appli dédiée</option>
+                      <option value="browser">Navigateur classique</option>
+                    </select>
                   </label>
                   <div class="field-row">
                     <label class="field">
-                      <span>Heure du Mode Nuit</span>
+                      <span>Collecte auto (minutes)</span>
+                      <input type="number" id="cfg-refresh-min" min="15" />
+                    </label>
+                    <label class="field">
+                      <span>Rétention auto (jours)</span>
+                      <input type="number" id="cfg-max-age" min="3" />
+                    </label>
+                  </div>
+                  <div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-install-shortcuts">Créer / Maj raccourci Bureau</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2>Routine nocturne (Mode Nuit)</h2>
+                <p class="muted small" style="margin:0 0 12px">
+                  Collecte tout, qualifie par IA, prépare les brouillons du Top N pendant la nuit, puis libère la VRAM.
+                </p>
+                <div class="form-grid">
+                  <label class="toggle-row">
+                    <span class="toggle-copy">
+                      <span class="toggle-title">Activer le Mode Nuit</span>
+                      <span class="toggle-desc">Synchronise la tâche planifiée Windows.</span>
+                    </span>
+                    <input type="checkbox" class="toggle-switch" id="cfg-night-enabled" />
+                  </label>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Heure d'exécution</span>
                       <input type="time" id="cfg-night-time" value="03:30" />
                     </label>
                     <label class="field">
                       <span>Brouillons pré-rédigés (Top N)</span>
                       <input type="number" id="cfg-night-drafts" min="0" max="30" value="10" />
                     </label>
-                    <label class="field">
-                      <span>Mode d'ouverture</span>
-                      <select id="cfg-open-mode">
-                        <option value="app">Fenêtre appli dédiée</option>
-                        <option value="browser">Navigateur classique</option>
-                      </select>
-                    </label>
                   </div>
-                  <div class="btn-row">
+                  <div style="padding-top:4px">
                     <button type="button" class="btn btn-secondary btn-sm" id="btn-run-nightly-now">▶ Lancer la routine complète maintenant</button>
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-install-shortcuts">Créer / Maj raccourci Bureau</button>
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <label class="checkbox-inline">
-                <input type="checkbox" id="cfg-ai-enabled" />
-                <span>Activer la qualification IA</span>
-              </label>
-              <label class="field">
-                <span>URL du serveur compatible OpenAI</span>
-                <input type="text" id="cfg-ai-url" placeholder="http://127.0.0.1:8081/v1" />
-              </label>
-              <div class="field-row">
-                <label class="field">
-                  <span>Modèle</span>
-                  <input type="text" id="cfg-ai-model" placeholder="local" />
-                </label>
-                <label class="field">
-                  <span>Clé API (vide si local)</span>
-                  <input type="password" id="cfg-ai-key" autocomplete="new-password" />
-                </label>
+          <div class="subpanel hidden" data-panel="settings:ai">
+            <div class="settings-two-col">
+              <div class="card">
+                <h2>Serveur IA (OpenAI compatible)</h2>
+                <p class="muted small" style="margin:0 0 12px">
+                  Réutilise ton serveur local Ajean (<code>http://127.0.0.1:8081/v1</code>) ou toute API compatible OpenAI.
+                </p>
+                <div class="form-grid">
+                  <label class="toggle-row">
+                    <span class="toggle-copy">
+                      <span class="toggle-title">Activer la qualification IA</span>
+                      <span class="toggle-desc">Évalue les annonces au-dessus du seuil heuristique.</span>
+                    </span>
+                    <input type="checkbox" class="toggle-switch" id="cfg-ai-enabled" />
+                  </label>
+                  <label class="field">
+                    <span>URL du serveur</span>
+                    <input type="text" id="cfg-ai-url" placeholder="http://127.0.0.1:8081/v1" />
+                  </label>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Modèle</span>
+                      <input type="text" id="cfg-ai-model" placeholder="local" />
+                    </label>
+                    <label class="field">
+                      <span>Clé API (vide si local)</span>
+                      <input type="password" id="cfg-ai-key" autocomplete="new-password" />
+                    </label>
+                  </div>
+                  <label class="toggle-row">
+                    <span class="toggle-copy">
+                      <span class="toggle-title">Démarrage auto de llama-server</span>
+                      <span class="toggle-desc">Lance le preset Ajean si VRAM et RAM sont libres.</span>
+                    </span>
+                    <input type="checkbox" class="toggle-switch" id="cfg-ai-autostart" />
+                  </label>
+                  <label class="field">
+                    <span>Chemin du preset Ajean (.env)</span>
+                    <input type="text" id="cfg-ai-preset" />
+                  </label>
+                </div>
               </div>
-              <label class="checkbox-inline">
-                <input type="checkbox" id="cfg-ai-autostart" />
-                <span>Démarrer automatiquement llama-server depuis le preset Ajean si VRAM/RAM libres</span>
-              </label>
-              <label class="field">
-                <span>Chemin du preset Ajean (.env)</span>
-                <input type="text" id="cfg-ai-preset" />
-              </label>
-              <div class="field-row">
-                <label class="field">
-                  <span>Seuil « Lead chaud » (/10)</span>
-                  <input type="number" id="cfg-ai-threshold" min="1" max="10" />
-                </label>
-                <label class="field">
-                  <span>Score heuristique min → IA</span>
-                  <input type="number" id="cfg-min-heur" min="0" max="10" />
-                </label>
-              </div>
-              <div class="field-row">
-                <label class="field">
-                  <span>VRAM libre min (Mo)</span>
-                  <input type="number" id="cfg-min-vram" min="0" />
-                </label>
-                <label class="field">
-                  <span>RAM libre min (Mo)</span>
-                  <input type="number" id="cfg-min-ram" min="0" />
-                </label>
-              </div>
-              <div class="field-row">
-                <label class="field">
-                  <span>Collecte auto (minutes)</span>
-                  <input type="number" id="cfg-refresh-min" min="15" />
-                </label>
-                <label class="field">
-                  <span>Rétention auto (jours)</span>
-                  <input type="number" id="cfg-max-age" min="3" />
-                </label>
-              </div>
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary">Enregistrer la configuration</button>
+
+              <div class="card">
+                <h2>Seuils &amp; ressources</h2>
+                <div class="form-grid" style="margin-top:12px">
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Seuil « Lead chaud » (/10)</span>
+                      <input type="number" id="cfg-ai-threshold" min="1" max="10" />
+                    </label>
+                    <label class="field">
+                      <span>Score heuristique min → IA</span>
+                      <input type="number" id="cfg-min-heur" min="0" max="10" />
+                    </label>
+                  </div>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>VRAM libre min (Mo)</span>
+                      <input type="number" id="cfg-min-vram" min="0" />
+                    </label>
+                    <label class="field">
+                      <span>RAM libre min (Mo)</span>
+                      <input type="number" id="cfg-min-ram" min="0" />
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
+          </div>
+
+          <div class="settings-save-bar">
+            <span class="muted small">Les changements des 3 onglets sont enregistrés ensemble dans <code>config.json</code>.</span>
+            <button type="submit" class="btn btn-primary">Enregistrer la configuration</button>
           </div>
         </form>
       </section>
@@ -836,42 +943,37 @@
         <div class="muted small" id="d-meta"></div>
       </div>
       <div class="drawer-header-actions">
-        <button class="btn btn-ghost btn-sm" id="d-star-btn" title="Favori">★</button>
+        <button class="btn btn-ghost btn-sm btn-icon-only" id="d-star-btn" title="Favori">★</button>
         <a class="btn btn-secondary btn-sm" id="d-ext-link" href="#" target="_blank" rel="noopener">Ouvrir ↗</a>
-        <button class="btn btn-ghost btn-sm" id="d-close-btn" title="Fermer (Échap)">✕</button>
+        <button class="btn btn-ghost btn-sm btn-icon-only" id="d-close-btn" title="Fermer (Échap)">✕</button>
       </div>
     </div>
 
     <div class="drawer-body">
-      <!-- Bloc Analyse IA -->
       <section class="drawer-section ai-box" id="d-ai-section">
         <div class="card-header-row">
-          <h3>Qualification &amp; Stratégie</h3>
-          <button class="btn btn-ghost btn-sm" id="d-analyze-one-btn">Analyser avec l'IA</button>
+          <h3>Qualification &amp; stratégie</h3>
+          <button class="btn btn-secondary btn-xs" id="d-analyze-one-btn">Analyser avec l'IA</button>
         </div>
         <div id="d-ai-content"></div>
       </section>
 
-      <!-- Bloc Contenu original -->
       <section class="drawer-section">
         <h3>Message original</h3>
         <div class="post-body" id="d-body"></div>
         <div class="signals-row" id="d-signals"></div>
       </section>
 
-      <!-- Bloc Générateur de réponse -->
       <section class="drawer-section reply-box">
-        <div class="card-header-row">
-          <h3>Assistant de réponse (envoi humain)</h3>
-        </div>
+        <h3>Assistant de réponse (envoi humain)</h3>
         <div class="reply-controls">
           <select id="d-reply-tone">
-            <option value="value_first">Ton : Aide gratuite d'abord (recommandé)</option>
+            <option value="value_first">Ton : Aide gratuite d'abord</option>
             <option value="audit">Ton : Proposition Audit forfait fixe</option>
             <option value="direct">Ton : Approche directe Senior / Tech Lead</option>
           </select>
           <select id="d-reply-lang">
-            <option value="auto">Langue : Auto (celle du client)</option>
+            <option value="auto">Langue : Auto (client)</option>
             <option value="fr">Français (FR)</option>
             <option value="en">Anglais (EN)</option>
             <option value="es">Espagnol (ES)</option>
@@ -884,63 +986,132 @@
           <span class="muted small" id="d-reply-engine"></span>
           <div class="btn-row">
             <button class="btn btn-secondary btn-sm" id="d-copy-reply-btn">Copier</button>
-            <button class="btn btn-primary btn-sm" id="d-copy-mark-btn">Copier &amp; Marquer Répondu</button>
+            <button class="btn btn-primary btn-sm" id="d-copy-mark-btn">Copier &amp; marquer répondu</button>
           </div>
         </div>
         <div id="d-drafts-history" class="drafts-history"></div>
       </section>
 
-      <!-- Bloc CRM -->
       <section class="drawer-section crm-box">
         <h3>Suivi CRM</h3>
-        <div class="field-row">
+        <div class="form-grid">
+          <div class="field-row">
+            <label class="field">
+              <span>Statut</span>
+              <select id="d-crm-status">
+                <option value="new">Nouveau</option>
+                <option value="todo">À répondre</option>
+                <option value="replied">Répondu</option>
+                <option value="talking">En discussion</option>
+                <option value="proposal">Proposition envoyée</option>
+                <option value="won">Gagné</option>
+                <option value="ignored">Ignoré</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Valeur estimée</span>
+              <input type="text" id="d-crm-value" placeholder="ex. 1 800 € / $2k" />
+            </label>
+            <label class="field">
+              <span>Date de relance</span>
+              <input type="date" id="d-crm-followup" />
+            </label>
+          </div>
           <label class="field">
-            <span>Statut</span>
-            <select id="d-crm-status">
-              <option value="new">Nouveau</option>
-              <option value="todo">À répondre</option>
-              <option value="replied">Répondu</option>
-              <option value="talking">En discussion</option>
-              <option value="proposal">Proposition envoyée</option>
-              <option value="won">Gagné</option>
-              <option value="ignored">Ignoré</option>
-            </select>
+            <span>Notes privées</span>
+            <textarea id="d-crm-notes" rows="3" placeholder="Contexte, contact DM, prochaine étape…"></textarea>
           </label>
-          <label class="field">
-            <span>Valeur estimée</span>
-            <input type="text" id="d-crm-value" placeholder="ex. 1 800 € / $2k" />
-          </label>
-          <label class="field">
-            <span>Date de relance</span>
-            <input type="date" id="d-crm-followup" />
-          </label>
-        </div>
-        <label class="field">
-          <span>Notes privées</span>
-          <textarea id="d-crm-notes" rows="3" placeholder="Contexte, contact DM, prochaine étape…"></textarea>
-        </label>
-        <div class="form-actions">
-          <button class="btn btn-danger-ghost btn-sm" id="d-delete-btn">Supprimer</button>
-          <button class="btn btn-primary btn-sm" id="d-save-crm-btn">Enregistrer le suivi</button>
+          <div class="form-actions">
+            <button class="btn btn-danger-ghost btn-sm" id="d-delete-btn">Supprimer</button>
+            <button class="btn btn-primary btn-sm" id="d-save-crm-btn">Enregistrer le suivi</button>
+          </div>
         </div>
       </section>
     </div>
   </aside>
 
+  <!-- Modale : Ajouter une source automatique -->
+  <div class="modal-backdrop hidden" id="add-source-modal">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-label="Ajouter une source">
+      <div class="card-header-row">
+        <h3>Ajouter une source automatique</h3>
+        <button class="btn btn-ghost btn-sm btn-icon-only" id="add-source-close-btn" type="button" aria-label="Fermer">✕</button>
+      </div>
+      <form id="add-source-form" class="form-grid">
+        <label class="field">
+          <span>Type</span>
+          <select id="ns-type">
+            <option value="discourse">Forum Discourse (.json / .rss)</option>
+            <option value="reddit">Subreddit Reddit</option>
+            <option value="rss">Flux RSS / Atom</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Nom affiché</span>
+          <input type="text" id="ns-name" required placeholder="ex. Laravel Forum · Jobs" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Langue</span>
+            <select id="ns-lang">
+              <option value="en">EN</option>
+              <option value="fr">FR</option>
+              <option value="es">ES</option>
+              <option value="pt">PT</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Catégorie par défaut</span>
+            <select id="ns-cat">
+              <option value="freelance">Mission / Freelance</option>
+              <option value="web_project">Projet web / WordPress</option>
+              <option value="ai_rescue">Sauvetage IA</option>
+              <option value="audit_legacy">Audit / Legacy</option>
+              <option value="automation_api">API / Auto</option>
+            </select>
+          </label>
+        </div>
+        <label class="field" id="ns-field-base">
+          <span>URL de base Discourse</span>
+          <input type="url" id="ns-base-url" placeholder="https://forum.exemple.com" />
+        </label>
+        <label class="field" id="ns-field-path">
+          <span>Chemin JSON (optionnel)</span>
+          <input type="text" id="ns-path" value="/latest.json" placeholder="/c/jobs/21.json" />
+        </label>
+        <label class="field hidden" id="ns-field-sub">
+          <span>Subreddit</span>
+          <input type="text" id="ns-subreddit" placeholder="ex. webdev (sans r/)" />
+        </label>
+        <label class="field hidden" id="ns-field-url">
+          <span>URL du flux RSS / Atom</span>
+          <input type="url" id="ns-rss-url" placeholder="https://exemple.com/feed.xml" />
+        </label>
+        <div class="form-actions" style="margin-top:8px">
+          <span></span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-ghost btn-sm" id="add-source-cancel-btn">Annuler</button>
+            <button type="submit" class="btn btn-primary btn-sm">Ajouter la source</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Formulaire d'un lien de l'annuaire (contenu généré par directory.js) -->
   <div class="modal-backdrop hidden" id="dir-modal"></div>
 
-  <!-- Fenêtre « Modifier une liste » de Discord / Slack et d'Accès rapides (contenu généré par channels.js) -->
+  <!-- Fenêtre « Modifier une liste » (contenu généré par channels.js) -->
   <div class="modal-backdrop hidden" id="chan-modal"></div>
 
   <!-- Modal Briefing Markdown -->
   <div class="modal-backdrop hidden" id="export-modal">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Briefing Opportunités">
       <div class="card-header-row">
         <h3>Briefing Opportunités (Markdown)</h3>
-        <button class="btn btn-ghost btn-sm" id="export-close-btn">✕</button>
+        <button class="btn btn-ghost btn-sm btn-icon-only" id="export-close-btn" type="button" aria-label="Fermer">✕</button>
       </div>
-      <div class="reply-controls" style="margin-bottom:.75rem">
+      <div class="reply-controls">
         <select id="exp-days">
           <option value="1">Dernières 24h</option>
           <option value="3" selected>3 derniers jours</option>
@@ -951,13 +1122,13 @@
           <option value="7" selected>Score ≥ 7</option>
           <option value="8">Score ≥ 8</option>
         </select>
-        <button class="btn btn-secondary btn-sm" id="exp-reload-btn">Actualiser l'aperçu</button>
+        <button class="btn btn-secondary btn-sm" id="exp-reload-btn" type="button">Actualiser</button>
       </div>
       <textarea id="exp-preview" class="code-textarea" rows="16" readonly></textarea>
-      <div class="form-actions" style="margin-top:.75rem">
-        <span class="muted small">Aussi écrit dans <code>exports/briefing-du-jour.md</code></span>
+      <div class="form-actions" style="margin-top:10px">
+        <span class="muted small">Également écrit dans <code>exports/briefing-du-jour.md</code></span>
         <div class="btn-row">
-          <button class="btn btn-secondary btn-sm" id="exp-copy-btn">Copier</button>
+          <button class="btn btn-secondary btn-sm" id="exp-copy-btn" type="button">Copier</button>
           <a class="btn btn-primary btn-sm" id="exp-download-btn" href="/api/export?days=3&min=7&download=1">Télécharger .md</a>
         </div>
       </div>

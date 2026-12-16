@@ -41,8 +41,18 @@
     { id: "dropped", label: "Écartés" },
   ];
 
+  const makeFilters = () => ({ status: "active", campaign: "", min: 0, email: "", ai: "", q: "" });
+  const filtersByScope = { sites: makeFilters(), agencies: makeFilters() };
+
   const st = {
     active: false,
+    navView: "px-sites", // px-sites | px-agencies | px-validation | px-settings
+    scope: "sites", // sites | agencies
+    lastScopeView: "px-sites",
+    includeNotAgency: false,
+    valScope: "", // "" | sites | agencies
+    section: "prospects", // prospects | search | validation | settings
+    detailTab: "overview", // overview | message | followup
     meta: null,
     counts: null,
     job: null,
@@ -61,7 +71,7 @@
     valItems: [],
     valIdx: 0,
     seqStep: 1,
-    filters: { status: "active", campaign: "", min: 0, email: "", ai: "", q: "" },
+    filters: filtersByScope.sites,
     timer: null,
     wasRunning: false,
     saveTimer: null,
@@ -122,6 +132,125 @@
     return `il y a ${Math.floor(sec / 86400)} j`;
   }
 
+  function isAgencyItem(item) {
+    return item && (item.kind === "agency" || item.kind === "not_agency" || item.playbook_id === "agences-web" || item.origin === "registre-agences");
+  }
+
+  function navigateSidebar(view) {
+    const btn = document.querySelector(`.nav-item[data-view="${view}"]`);
+    if (btn) btn.click();
+  }
+
+  function syncSidebarBadges(counts, outreach) {
+    const scopes = (counts && counts.scopes) || {};
+    const bSites = document.getElementById("nav-badge-px-sites");
+    if (bSites && scopes.sites) {
+      bSites.textContent = String(scopes.sites.serious_new || 0);
+      bSites.title = `${scopes.sites.active || 0} fiches actives · ${scopes.sites.serious_new || 0} à trier avec défaut sérieux`;
+    }
+    const bAg = document.getElementById("nav-badge-px-agencies");
+    if (bAg && scopes.agencies) {
+      bAg.textContent = String(scopes.agencies.serious_new || 0);
+      bAg.title = `${scopes.agencies.active || 0} agences actives · ${scopes.agencies.serious_new || 0} à trier`;
+    }
+    const bVal = document.getElementById("nav-badge-px-validation");
+    if (bVal && outreach) {
+      const qn = outreach.queue_count || 0;
+      bVal.textContent = String(qn);
+      bVal.hidden = !qn;
+      bVal.title = `${qn} séquence(s) prête(s) à valider`;
+    }
+  }
+
+  function setSearchMode(mode) {
+    st.mode = mode;
+    root.querySelectorAll(".px-mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+    $("#px-form-search")?.classList.toggle("hidden", mode !== "search");
+    $("#px-form-urls")?.classList.toggle("hidden", mode !== "urls");
+    $("#px-form-csv")?.classList.toggle("hidden", mode !== "csv");
+    $("#px-form-agencies")?.classList.toggle("hidden", mode !== "agencies");
+    $("#px-form-places")?.classList.toggle("hidden", mode !== "places");
+  }
+
+  function applyScopeUI() {
+    const isAg = st.scope === "agencies";
+    const lbl = $("#px-sec-prospects-label");
+    if (lbl) lbl.textContent = isAg ? "Agences" : "Prospects";
+    const fTitle = $("#px-finder-title");
+    if (fTitle) fTitle.textContent = isAg ? "Trouver des agences web" : "Trouver des sites à diagnostiquer";
+    const fDesc = $("#px-finder-desc");
+    if (fDesc) {
+      fDesc.textContent = isAg
+        ? "Cherche des agences via le registre français (NAF), Google Places ou un import. Les hors-agences sont masquées par défaut."
+        : "Cherche des commerces, hôtels ou PME, analyse leur site et relève les défauts visibles. Rien n'est envoyé sans ta validation.";
+    }
+    const searchModeBtn = root.querySelector('.px-mode[data-mode="search"]');
+    if (searchModeBtn) searchModeBtn.classList.toggle("hidden", isAg);
+    setSearchMode(isAg ? "agencies" : "search");
+
+    const gpPb = $("#px-gp-pb");
+    if (gpPb) {
+      if (isAg && gpPb.querySelector('option[value="agences-web"]')) gpPb.value = "agences-web";
+      else if (!isAg && gpPb.value === "agences-web") gpPb.value = "";
+    }
+    const gpQ = $("#px-gp-query");
+    if (gpQ) {
+      gpQ.placeholder = isAg
+        ? "agence web Genève, digital agency Lisbon, agência digital São Paulo…"
+        : "boutique hotel Porto, domaine viticole Valais, restaurant Lyon…";
+    }
+    const nafSel = $("#px-naf-preset");
+    if (nafSel && isAg && nafSel.querySelector('option[value="agences"]')) {
+      nafSel.value = "agences";
+      $("#px-naf-custom-wrap")?.classList.add("hidden");
+    }
+
+    const naWrap = $("#px-na-toggle-wrap");
+    if (naWrap) naWrap.classList.toggle("hidden", !isAg);
+    const naChk = $("#px-show-not-agency");
+    if (naChk) naChk.checked = Boolean(st.includeNotAgency);
+
+    const minSel = $("#px-min");
+    if (minSel) {
+      const o4 = minSel.querySelector('option[value="4"]');
+      const o7 = minSel.querySelector('option[value="7"]');
+      if (o4) o4.textContent = isAg ? "Note ≥ 4 (à vérifier)" : "Note ≥ 4 (sérieux)";
+      if (o7) o7.textContent = isAg ? "Note ≥ 7 (prioritaire)" : "Note ≥ 7 (prometteur)";
+    }
+
+    // Synchronise les contrôles de filtres avec l'espace actif
+    const f = st.filters;
+    if ($("#px-q")) $("#px-q").value = f.q;
+    if ($("#px-min")) $("#px-min").value = String(f.min);
+    if ($("#px-email-filter")) $("#px-email-filter").value = f.email;
+    if ($("#px-ai-filter")) $("#px-ai-filter").value = f.ai;
+  }
+
+  function setSection(sec, opts = {}) {
+    st.section = sec;
+    const showScopeTabs = sec === "prospects" || sec === "search";
+    $("#px-scope-subtabs")?.classList.toggle("hidden", !showScopeTabs);
+    root.querySelectorAll(".subtab[data-pxsec]").forEach((b) => {
+      const on = b.dataset.pxsec === sec;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    root.querySelectorAll("[data-pxpanel]").forEach((p) => {
+      p.classList.toggle("hidden", p.dataset.pxpanel !== sec);
+    });
+    $("#px-go-new-search")?.classList.toggle("hidden", sec !== "prospects");
+
+    if (sec === "validation") {
+      if (!opts.skipLoad) openValidationQueue(true);
+    } else {
+      if (st.valOpen) {
+        st.valOpen = false;
+      }
+      if (sec === "settings") loadSuppressions();
+      if (sec === "search") loadSearches();
+    }
+  }
+
   // ------------------------------------------------------------------ Squelette de la page
 
   function renderShell() {
@@ -134,300 +263,360 @@
     const gpKeySet = !!st.meta?.settings?.google_places_key_set;
     root.innerHTML = `
       <div class="px">
-        <section class="px-finder">
-          <div class="px-finder-head">
-            <div>
-              <h2>Trouver des sites à réparer</h2>
-              <p class="muted small">Cherche des commerces, visite la page d'accueil de chacun et relève ce qui cloche. Rien n'est envoyé : tu décides qui contacter.</p>
-            </div>
-            <div class="px-modes" role="tablist">
-              <button class="px-mode active" data-mode="search">Par métier et ville</button>
-              <button class="px-mode" data-mode="agencies">Entreprises (FR · NAF)</button>
-              <button class="px-mode" data-mode="places">Google Places (tous pays)</button>
-              <button class="px-mode" data-mode="csv">Importer un CSV</button>
-              <button class="px-mode" data-mode="urls">Coller des adresses</button>
-            </div>
+        <div class="subtabs-bar" id="px-scope-subtabs" style="margin-bottom:0">
+          <div class="subtabs" role="tablist">
+            <button class="subtab active" role="tab" type="button" data-pxsec="prospects">
+              <span id="px-sec-prospects-label">Prospects</span> <span class="subtab-badge" id="px-sec-prospects-badge">0</span>
+            </button>
+            <button class="subtab" role="tab" type="button" data-pxsec="search">
+              Recherches <span class="subtab-badge" id="px-history-count">0</span>
+            </button>
           </div>
-
-          <form class="px-form" id="px-form-search">
-            <label class="px-field px-grow">
-              <span>Métier</span>
-              <select id="px-trade">${trades}</select>
-            </label>
-            <label class="px-field px-grow">
-              <span>Ville</span>
-              <input type="text" id="px-place" placeholder="Angers, Búzios, Valparaíso…" autocomplete="off" />
-            </label>
-            <label class="px-check" title="Les fiches sans site dans OpenStreetMap : parfois le commerce n'en a pas, parfois la fiche est incomplète.">
-              <input type="checkbox" id="px-nosite" />
-              <span>Inclure ceux sans site connu</span>
-            </label>
-            <button class="btn btn-primary" type="submit" id="px-go-search">Chercher et diagnostiquer</button>
-            <p class="muted small px-form-note">Registres officiels gratuits interrogés automatiquement selon le pays : <strong>Atout France</strong> (FR), <strong>Turismo de Portugal</strong> (PT, avec e-mails), <strong>SIT Québec</strong> (QC, avec e-mails), <strong>Cadastur</strong> (BR) + <strong>OpenStreetMap</strong> (tous pays).</p>
-          </form>
-
-          <form class="px-form px-form-urls hidden" id="px-form-urls">
-            <label class="px-field px-grow">
-              <span>Adresses de sites, une par ligne (« Nom ; adresse » accepté)</span>
-              <textarea id="px-urls" rows="4" placeholder="pousada-exemple.com.br&#10;Restaurant du Port ; www.restaurant-du-port.fr"></textarea>
-            </label>
-            <div class="px-urls-side">
-              <label class="px-field">
-                <span>Nom de la liste</span>
-                <input type="text" id="px-label" placeholder="Pousadas Búzios" />
-              </label>
-              <label class="px-field">
-                <span>Langue et variante</span>
-                <select id="px-urls-locale">${localeOpts}</select>
-              </label>
-              <button class="btn btn-primary" type="submit">Diagnostiquer</button>
-            </div>
-          </form>
-
-          <form class="px-form px-form-urls hidden" id="px-form-csv">
-            <div class="px-field px-grow">
-              <span class="px-sig-head">Fichier ou texte CSV
-                <input type="file" id="px-csv-file" accept=".csv,.tsv,.txt,text/csv,text/plain" />
-              </span>
-              <textarea id="px-csv-text" rows="4" placeholder="nom;site;email;ville;pays;metier&#10;Hôtel du Lac;hotel-du-lac.ch;info@hotel-du-lac.ch;Genève;Suisse;Hôtel"></textarea>
-              <span class="muted small">Séparateur auto-détecté (<code>,</code> <code>;</code> tab). Colonnes reconnues (FR/EN/ES/PT) : nom, site, email, téléphone, métier, ville, pays, canton/région, adresse, source, notes.</span>
-            </div>
-            <div class="px-urls-side">
-              <label class="px-field">
-                <span>Nom de la liste</span>
-                <input type="text" id="px-csv-label" placeholder="Hôtels Suisse romande" />
-              </label>
-              <label class="px-field">
-                <span>Variante par défaut</span>
-                <select id="px-csv-locale">${localeOpts}</select>
-              </label>
-              <label class="px-check" style="padding-bottom:0">
-                <input type="checkbox" id="px-csv-audit" checked />
-                <span>Diagnostiquer les sites</span>
-              </label>
-              <button class="btn btn-primary" type="submit">Importer</button>
-            </div>
-          </form>
-
-          <form class="px-form hidden" id="px-form-agencies">
-            <label class="px-field px-grow">
-              <span>Secteur (codes NAF)</span>
-              <select id="px-naf-preset">${nafOpts}</select>
-            </label>
-            <label class="px-field hidden" id="px-naf-custom-wrap" title="Codes NAF séparés par des virgules">
-              <span>Codes NAF</span>
-              <input type="text" id="px-naf-custom" placeholder="47.91A, 11.02B" autocomplete="off" />
-            </label>
-            <label class="px-field px-grow" title="Un ou plusieurs numéros de département, séparés par des virgules">
-              <span>Départements</span>
-              <input type="text" id="px-depts" placeholder="69, 13, 33" autocomplete="off" />
-            </label>
-            <label class="px-check" title="Inclut les sociétés sans salarié déclaré (les entreprises individuelles et opt-out restent écartées).">
-              <input type="checkbox" id="px-solo" />
-              <span>Inclure sans salarié</span>
-            </label>
-            <button class="btn btn-primary" type="submit">Chercher au registre</button>
-            <p class="muted small px-form-note">API officielle « Recherche d'entreprises » (Sirene/RNE, gratuite, sans clé), puis recherche et vérification du site par SIREN. Les entreprises opposées à la prospection ne sont jamais retenues. Chaque passage examine 250 entreprises par département et reprend où le précédent s'est arrêté.</p>
-          </form>
-
-          <form class="px-form hidden" id="px-form-places">
-            <label class="px-field px-grow">
-              <span>Recherche (métier + ville / pays)</span>
-              <input type="text" id="px-gp-query" placeholder="boutique hotel Porto, agence web Genève, domaine viticole Valais, hotel Valparaíso…" autocomplete="off" />
-            </label>
-            <label class="px-field">
-              <span>Max</span>
-              <select id="px-gp-max"><option value="20">20</option><option value="40">40</option><option value="60" selected>60</option></select>
-            </label>
-            <label class="px-field">
-              <span>Playbook</span>
-              <select id="px-gp-pb"></select>
-            </label>
-            <label class="px-check">
-              <input type="checkbox" id="px-gp-nosite" />
-              <span>Inclure sans site</span>
-            </label>
-            <button class="btn btn-primary" type="submit">Chercher (Google Places)</button>
-            <div class="px-form-note px-gp-keybar">
-              <input type="password" id="px-gp-key" autocomplete="new-password" placeholder="${gpKeySet ? "Clé Google Places enregistrée (••••••••)" : "Clé Google Places API (New) — requise pour ce mode"}" />
-              <button class="btn btn-secondary btn-sm" id="px-gp-key-save" type="button">Enregistrer la clé</button>
-              <span class="muted small">Établissements <code>OPERATIONAL</code> uniquement, site officiel, téléphone, note et lien Google Maps (tous pays).</span>
-            </div>
-          </form>
-
-          <div class="px-job hidden" id="px-job">
-            <div class="px-job-bar"><div class="px-job-fill" id="px-job-fill"></div></div>
-            <div class="px-job-line">
-              <span id="px-job-text"></span>
-              <button class="btn btn-ghost btn-sm" id="px-job-stop" type="button">Arrêter</button>
-            </div>
-          </div>
-          <div class="px-result hidden" id="px-result"></div>
-
-          <details class="px-settings">
-            <summary>Signature et prix cités dans les messages</summary>
-            <div class="px-settings-body">
-              <div class="px-field px-grow">
-                <span class="px-sig-head">Signature
-                  <select id="px-sig-lang" title="Une signature par langue de message ; vide, c'est la signature par défaut qui est utilisée">
-                    <option value="">Par défaut (toutes langues)</option>
-                    <option value="fr">Messages en français</option><option value="pt">Messages en portugais</option>
-                    <option value="es">Messages en espagnol</option><option value="en">Messages en anglais</option>
-                  </select>
-                </span>
-                <textarea id="px-signature" rows="4" placeholder="Prénom Nom&#10;Développeur web&#10;Téléphone ou site"></textarea>
-              </div>
-              <div class="px-prices">
-                <label class="px-field" title="Cité dans les messages aux commerces sans site. Laisse vide pour ne pas annoncer de prix.">
-                  <span>Création d'un site (facultatif)</span>
-                  <input type="text" id="px-site-price" maxlength="40" placeholder="R$ 600" />
-                </label>
-                <label class="px-field" title="Mensualité de maintenance, citée avec « par mois ». Laisse vide pour ne pas annoncer de prix.">
-                  <span>Maintenance par mois (facultatif)</span>
-                  <input type="text" id="px-monthly-price" maxlength="40" placeholder="R$ 80" />
-                </label>
-              </div>
-              <button class="btn btn-secondary btn-sm" id="px-signature-save" type="button">Enregistrer</button>
-            </div>
-          </details>
-
-          <details class="px-settings px-hygiene" id="px-hygiene">
-            <summary class="px-hygiene-summary">Hygiène &amp; liste d'exclusion <span class="px-pill" id="px-sup-count">0</span> <span class="px-pill px-pill-warn hidden" id="px-mx-pill"></span></summary>
-            <div class="px-hygiene-body">
-              <div class="px-hygiene-bar">
-                <input type="text" id="px-sup-val" placeholder="email@domaine.com ou domaine.com" />
-                <select id="px-sup-reason">
-                  <option value="opt_out">Refus (opt-out)</option>
-                  <option value="bounce">Rebond (bounce)</option>
-                  <option value="client">Déjà client</option>
-                  <option value="manual">Manuel</option>
-                </select>
-                <button class="btn btn-secondary btn-sm" id="px-sup-add" type="button">Exclure</button>
-                <button class="btn btn-secondary btn-sm" id="px-mx-batch" type="button" title="Vérifie l'enregistrement DNS MX des prospects actifs non encore contrôlés">Vérifier les MX (0)</button>
-              </div>
-              <div class="px-sup-list" id="px-sup-list"></div>
-            </div>
-          </details>
-
-          <details class="px-settings px-hygiene" id="px-ai-panel">
-            <summary class="px-hygiene-summary">Playbooks, IA &amp; file de tâches <span class="px-pill" id="px-ai-done-pill">0 qualifiés</span> <span class="px-pill px-pill-warn hidden" id="px-ai-queue-pill"></span></summary>
-            <div class="px-ai-body">
-              <div class="px-ai-bar">
-                <select id="px-q-playbook" title="Playbook à appliquer"></select>
-                <select id="px-q-campaign" title="Campagne à qualifier"></select>
-                <label class="px-inline-field" title="Nombre maximal de prospects traités sur ce lot">
-                  <span>Lot</span>
-                  <input type="number" id="px-q-limit" min="1" max="200" value="20" />
-                </label>
-                <label class="px-check" style="padding-bottom:0" title="Démarre automatiquement llama-server (port 8083) si Ajean est éteint">
-                  <input type="checkbox" id="px-q-autostart" checked />
-                  <span>Auto-start IA</span>
-                </label>
-                <button class="btn btn-primary btn-sm" id="px-q-run" type="button">Qualifier avec l'IA</button>
-                <button class="btn btn-secondary btn-sm" id="px-q-crawl" type="button" title="Crawl 3–5 pages et signaux métier sans utiliser le GPU">Crawl seul (0 GPU)</button>
-              </div>
-              <div class="px-ai-bar px-nightly-bar">
-                <label class="px-check" style="padding-bottom:0" title="Enfile automatiquement la qualification IA juste après chaque recherche ou import CSV diagnostiqué">
-                  <input type="checkbox" id="px-auto-qualify" />
-                  <span>Qualifier auto après recherche</span>
-                </label>
-                <label class="px-check" style="padding-bottom:0">
-                  <input type="checkbox" id="px-n-enabled" />
-                  <span>Routine nocturne (<code>--nightly</code>)</span>
-                </label>
-                <label class="px-inline-field">
-                  <span>Max/nuit</span>
-                  <input type="number" id="px-n-limit" min="1" max="200" value="25" />
-                </label>
-                <label class="px-inline-field">
-                  <span>Note min</span>
-                  <input type="number" id="px-n-min" min="0" max="10" value="3" />
-                </label>
-                <button class="btn btn-secondary btn-sm" id="px-n-save" type="button">Enregistrer</button>
-              </div>
-              <div class="px-pb-wrap">
-                <div class="px-pb-chips" id="px-pb-chips"></div>
-                <div class="px-pb-editor hidden" id="px-pb-editor"></div>
-              </div>
-              <div class="px-jobs-list hidden" id="px-jobs-list"></div>
-            </div>
-          </details>
-
-          <details class="px-settings px-hygiene" id="px-mail-panel">
-            <summary class="px-hygiene-summary">Envoi, SMTP/IMAP &amp; séquences <span class="px-pill" id="px-mail-pill">0/15 · Pause</span> <span class="px-pill px-pill-warn hidden" id="px-val-pill"></span></summary>
-            <div class="px-ai-body">
-              <div class="px-mail-grid">
-                <label class="px-field"><span>Nom affiché</span><input type="text" id="px-m-name" placeholder="Prénom Nom" /></label>
-                <label class="px-field"><span>E-mail expéditeur</span><input type="text" id="px-m-from" placeholder="vous@exemple.com" /></label>
-                <label class="px-field"><span>Serveur SMTP</span><input type="text" id="px-m-smtp-h" placeholder="smtp.exemple.com" /></label>
-                <label class="px-field"><span>Port SMTP</span><input type="number" id="px-m-smtp-p" min="1" max="65535" /></label>
-                <label class="px-field"><span>Serveur IMAP</span><input type="text" id="px-m-imap-h" placeholder="imap.exemple.com" /></label>
-                <label class="px-field"><span>Port IMAP</span><input type="number" id="px-m-imap-p" min="1" max="65535" /></label>
-                <label class="px-field"><span>Identifiant</span><input type="text" id="px-m-user" placeholder="vous@exemple.com" /></label>
-                <label class="px-field"><span>Mot de passe</span><input type="password" id="px-m-pass" autocomplete="new-password" placeholder="Saisir le mot de passe" /></label>
-                <label class="px-field"><span>Dossier Brouillons</span><input type="text" id="px-m-drafts" /></label>
-                <label class="px-field"><span>Dossier Envoyés</span><input type="text" id="px-m-sent" /></label>
-              </div>
-              <div class="px-ai-bar px-nightly-bar">
-                <label class="px-check" style="padding-bottom:0" title="Active l'envoi automatique des séquences EXPLICITEMENT approuvées, dans le respect des quotas et fuseaux">
-                  <input type="checkbox" id="px-m-enabled" />
-                  <span>Activer l'envoi SMTP étalé</span>
-                </label>
-                <label class="px-inline-field"><span>Max/jour</span><input type="number" id="px-m-limit" min="1" max="100" /></label>
-                <label class="px-inline-field"><span>Écart min</span><input type="number" id="px-m-gmin" min="1" max="180" /></label>
-                <label class="px-inline-field"><span>max (min)</span><input type="number" id="px-m-gmax" min="1" max="240" /></label>
-                <label class="px-inline-field"><span>Heures</span><input type="number" id="px-m-hstart" min="0" max="23" /><span>–</span><input type="number" id="px-m-hend" min="1" max="24" /></label>
-                <label class="px-check" style="padding-bottom:0"><input type="checkbox" id="px-m-wk" /><span>Lun–Ven</span></label>
-              </div>
-              <div class="px-d-actions" style="margin-top:0">
-                <button class="btn btn-secondary btn-sm" id="px-m-save" type="button">Enregistrer</button>
-                <button class="btn btn-secondary btn-sm" id="px-m-test" type="button">Tester SMTP &amp; IMAP</button>
-                <button class="btn btn-secondary btn-sm" id="px-m-imap" type="button">Vérifier réponses IMAP</button>
-                <button class="btn btn-primary btn-sm" id="px-open-val-panel" type="button">File de validation (0)</button>
-                <span class="muted small" id="px-m-status"></span>
-              </div>
-            </div>
-          </details>
-        </section>
-
-        <details class="px-history" id="px-history" open>
-          <summary>Recherches enregistrées <span id="px-history-count">0</span></summary>
-          <div class="px-history-list" id="px-history-list"></div>
-        </details>
-
-        <div class="px-toolbar">
-          <div class="px-tabs" id="px-tabs"></div>
-          <div class="px-filters">
-            <button class="btn btn-secondary btn-sm" id="px-open-val" type="button" title="Passer en revue et approuver rapidement les séquences prêtes (raccourcis V / D / X / S)">File de validation (0)</button>
-            <select id="px-campaign" title="Recherche"></select>
-            <select id="px-min" title="Note minimale">
-              <option value="0">Toutes les notes</option>
-              <option value="4">Défaut sérieux (4 et plus)</option>
-              <option value="7">Très prometteur (7 et plus)</option>
-            </select>
-            <select id="px-email-filter" title="État de l'e-mail">
-              <option value="">Tous les e-mails</option>
-              <option value="ok">MX valide</option>
-              <option value="bad">MX invalide / exclu</option>
-              <option value="unchecked">Non vérifiés</option>
-              <option value="dup">Doublons e-mail</option>
-            </select>
-            <select id="px-ai-filter" title="Qualification IA">
-              <option value="">Toutes qualifs IA</option>
-              <option value="fit">Cibles IA (oui / à voir)</option>
-              <option value="yes">Cibles IA (oui)</option>
-              <option value="no">Hors cible IA</option>
-              <option value="pending">Non qualifiés IA</option>
-            </select>
-            <input type="text" id="px-q" placeholder="Chercher un nom ou e-mail…" />
+          <div class="subtabs-tools">
+            <button class="btn px-btn-accent btn-sm" id="px-go-new-search" type="button">+ Nouvelle recherche</button>
           </div>
         </div>
 
-        <section class="px-val hidden" id="px-val"></section>
+        <div class="px-job hidden" id="px-job">
+          <div class="px-job-bar"><div class="px-job-fill" id="px-job-fill"></div></div>
+          <div class="px-job-line">
+            <span id="px-job-text"></span>
+            <button class="btn btn-ghost btn-xs" id="px-job-stop" type="button">Arrêter</button>
+          </div>
+        </div>
+        <div class="px-result hidden" id="px-result"></div>
 
-        <div class="px-split" id="px-split">
-          <div class="px-list" id="px-list"></div>
-          <aside class="px-detail" id="px-detail"></aside>
+        <!-- SOUS-VUE 1 : PROSPECTS -->
+        <div data-pxpanel="prospects" style="display:flex;flex-direction:column;gap:12px">
+          <div class="px-toolbar">
+            <div class="px-tabs" id="px-tabs"></div>
+            <div class="px-filters">
+              <input type="search" id="px-q" placeholder="Chercher un nom, domaine ou e-mail…" />
+              <select id="px-campaign" title="Recherche"></select>
+              <select id="px-min" title="Note minimale">
+                <option value="0">Toutes notes</option>
+                <option value="4">Note ≥ 4 (sérieux)</option>
+                <option value="7">Note ≥ 7 (prometteur)</option>
+              </select>
+              <select id="px-email-filter" title="État de l'e-mail">
+                <option value="">Tous e-mails</option>
+                <option value="ok">MX valide</option>
+                <option value="bad">MX invalide / exclu</option>
+                <option value="unchecked">Non vérifiés</option>
+                <option value="dup">Doublons e-mail</option>
+              </select>
+              <select id="px-ai-filter" title="Qualification IA">
+                <option value="">Toutes qualifs IA</option>
+                <option value="fit">Cibles IA (oui / à voir)</option>
+                <option value="yes">Cibles IA (oui)</option>
+                <option value="no">Hors cible IA</option>
+                <option value="pending">Non qualifiés IA</option>
+              </select>
+              <label class="px-na-toggle hidden" id="px-na-toggle-wrap" title="Afficher aussi les fiches classées hors-agence (not_agency)">
+                <input type="checkbox" id="px-show-not-agency" />
+                <span>Hors-agences (<span id="px-na-count">0</span>)</span>
+              </label>
+              <button class="btn btn-secondary btn-sm hidden" id="px-open-val" type="button" title="Passer en revue les séquences prêtes (V / D / X / S)">File de validation (0)</button>
+            </div>
+          </div>
+
+          <div class="px-split" id="px-split">
+            <div class="px-list" id="px-list"></div>
+            <aside class="px-detail" id="px-detail"></aside>
+          </div>
+        </div>
+
+        <!-- SOUS-VUE 2 : RECHERCHES & HISTORIQUE -->
+        <div data-pxpanel="search" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+          <section class="px-finder">
+            <div class="px-finder-head">
+              <div>
+                <h2 id="px-finder-title">Trouver des sites à diagnostiquer</h2>
+                <p class="muted small" id="px-finder-desc">Cherche des commerces, hôtels ou PME, analyse leur site et relève les défauts visibles. Rien n'est envoyé sans ta validation.</p>
+              </div>
+              <div class="px-modes" role="tablist">
+                <button class="px-mode active" data-mode="search" type="button">Métier &amp; ville</button>
+                <button class="px-mode" data-mode="agencies" type="button">Entreprises (FR · NAF)</button>
+                <button class="px-mode" data-mode="places" type="button">Google Places</button>
+                <button class="px-mode" data-mode="csv" type="button">Importer CSV</button>
+                <button class="px-mode" data-mode="urls" type="button">Coller des URLs</button>
+              </div>
+            </div>
+
+            <form class="px-form" id="px-form-search">
+              <label class="px-field px-grow">
+                <span>Métier</span>
+                <select id="px-trade">${trades}</select>
+              </label>
+              <label class="px-field px-grow">
+                <span>Ville</span>
+                <input type="text" id="px-place" placeholder="Angers, Búzios, Valparaíso…" autocomplete="off" />
+              </label>
+              <label class="px-check" title="Les fiches sans site dans OpenStreetMap : parfois le commerce n'en a pas, parfois la fiche est incomplète.">
+                <input type="checkbox" id="px-nosite" />
+                <span>Inclure sans site connu</span>
+              </label>
+              <button class="btn btn-primary" type="submit" id="px-go-search">Chercher et diagnostiquer</button>
+              <p class="muted small px-form-note">Registres officiels gratuits interrogés selon le pays : <strong>Atout France</strong> (FR), <strong>Turismo de Portugal</strong> (PT, avec e-mails), <strong>SIT Québec</strong> (QC, avec e-mails), <strong>Cadastur</strong> (BR) + <strong>OpenStreetMap</strong>.</p>
+            </form>
+
+            <form class="px-form px-form-urls hidden" id="px-form-urls">
+              <label class="px-field px-grow">
+                <span>Adresses de sites, une par ligne (« Nom ; adresse » accepté)</span>
+                <textarea id="px-urls" rows="4" placeholder="pousada-exemple.com.br&#10;Restaurant du Port ; www.restaurant-du-port.fr"></textarea>
+              </label>
+              <div class="px-urls-side">
+                <label class="px-field">
+                  <span>Nom de la liste</span>
+                  <input type="text" id="px-label" placeholder="Pousadas Búzios" />
+                </label>
+                <label class="px-field">
+                  <span>Langue et variante</span>
+                  <select id="px-urls-locale">${localeOpts}</select>
+                </label>
+                <button class="btn btn-primary" type="submit">Diagnostiquer</button>
+              </div>
+            </form>
+
+            <form class="px-form px-form-urls hidden" id="px-form-csv">
+              <div class="px-field px-grow">
+                <span class="px-sig-head">Fichier ou texte CSV
+                  <input type="file" id="px-csv-file" accept=".csv,.tsv,.txt,text/csv,text/plain" />
+                </span>
+                <textarea id="px-csv-text" rows="4" placeholder="nom;site;email;ville;pays;metier&#10;Hôtel du Lac;hotel-du-lac.ch;info@hotel-du-lac.ch;Genève;Suisse;Hôtel"></textarea>
+                <span class="muted small">Séparateur auto-détecté (<code>,</code> <code>;</code> tab). Colonnes reconnues (FR/EN/ES/PT) : nom, site, email, téléphone, métier, ville, pays, canton/région, adresse, source, notes.</span>
+              </div>
+              <div class="px-urls-side">
+                <label class="px-field">
+                  <span>Nom de la liste</span>
+                  <input type="text" id="px-csv-label" placeholder="Hôtels Suisse romande" />
+                </label>
+                <label class="px-field">
+                  <span>Variante par défaut</span>
+                  <select id="px-csv-locale">${localeOpts}</select>
+                </label>
+                <label class="px-check" style="height:auto">
+                  <input type="checkbox" id="px-csv-audit" checked />
+                  <span>Diagnostiquer les sites</span>
+                </label>
+                <button class="btn btn-primary" type="submit">Importer</button>
+              </div>
+            </form>
+
+            <form class="px-form hidden" id="px-form-agencies">
+              <label class="px-field px-grow">
+                <span>Secteur (codes NAF)</span>
+                <select id="px-naf-preset">${nafOpts}</select>
+              </label>
+              <label class="px-field hidden" id="px-naf-custom-wrap" title="Codes NAF séparés par des virgules">
+                <span>Codes NAF</span>
+                <input type="text" id="px-naf-custom" placeholder="47.91A, 11.02B" autocomplete="off" />
+              </label>
+              <label class="px-field px-grow" title="Un ou plusieurs numéros de département, séparés par des virgules">
+                <span>Départements</span>
+                <input type="text" id="px-depts" placeholder="69, 13, 33" autocomplete="off" />
+              </label>
+              <label class="px-check" title="Inclut les sociétés sans salarié déclaré (les entreprises individuelles et opt-out restent écartées).">
+                <input type="checkbox" id="px-solo" />
+                <span>Inclure sans salarié</span>
+              </label>
+              <button class="btn btn-primary" type="submit">Chercher au registre</button>
+              <p class="muted small px-form-note">API officielle « Recherche d'entreprises » (Sirene/RNE, gratuite, sans clé). Les entreprises opposées à la prospection sont écartées. Chaque passage examine 250 entreprises par département et reprend où le précédent s'est arrêté.</p>
+            </form>
+
+            <form class="px-form hidden" id="px-form-places">
+              <label class="px-field px-grow">
+                <span>Recherche (métier + ville / pays)</span>
+                <input type="text" id="px-gp-query" placeholder="boutique hotel Porto, agence web Genève, domaine viticole Valais…" autocomplete="off" />
+              </label>
+              <label class="px-field">
+                <span>Max</span>
+                <select id="px-gp-max"><option value="20">20</option><option value="40">40</option><option value="60" selected>60</option></select>
+              </label>
+              <label class="px-field">
+                <span>Playbook</span>
+                <select id="px-gp-pb"></select>
+              </label>
+              <label class="px-check">
+                <input type="checkbox" id="px-gp-nosite" />
+                <span>Inclure sans site</span>
+              </label>
+              <button class="btn btn-primary" type="submit">Chercher (Google Places)</button>
+              <div class="px-form-note px-gp-keybar">
+                <input type="password" id="px-gp-key" autocomplete="new-password" placeholder="${gpKeySet ? "Clé Google Places enregistrée (••••••••)" : "Clé Google Places API (New) — requise pour ce mode"}" />
+                <button class="btn btn-secondary btn-sm" id="px-gp-key-save" type="button">Enregistrer la clé</button>
+                <span class="muted small">Établissements <code>OPERATIONAL</code> uniquement, site officiel, téléphone, note et lien Google Maps.</span>
+              </div>
+            </form>
+          </section>
+
+          <section class="card" id="px-history">
+            <div class="card-header-row">
+              <h3>Recherches enregistrées</h3>
+              <span class="badge num" id="px-history-count-card">0</span>
+            </div>
+            <div class="px-history-list" id="px-history-list"></div>
+          </section>
+        </div>
+
+        <!-- SOUS-VUE 3 : FILE DE VALIDATION -->
+        <div data-pxpanel="validation" class="hidden">
+          <section class="px-val" id="px-val"></section>
+        </div>
+
+        <!-- SOUS-VUE 4 : RÉGLAGES & IA PROSPECTION -->
+        <div data-pxpanel="settings" class="hidden">
+          <div class="info-hint">
+            <span><strong>Partagé entre Diagnostic de sites et Agences web :</strong> ces réglages (playbooks, compte SMTP/IMAP d'envoi, quotas, signatures, exclusions) s'appliquent à toute la prospection directe et restent indépendants du Radar d'annonces.</span>
+          </div>
+          <div class="px-settings-grid">
+            <section class="card" id="px-ai-panel">
+              <div class="card-header-row" style="flex-wrap:wrap">
+                <h3>Playbooks, IA &amp; file de tâches</h3>
+                <div class="btn-row">
+                  <span class="px-pill" id="px-ai-done-pill">0 qualifiés</span>
+                  <span class="px-pill px-pill-warn hidden" id="px-ai-queue-pill"></span>
+                </div>
+              </div>
+              <div class="px-ai-body">
+                <div class="px-ai-bar">
+                  <select id="px-q-playbook" title="Playbook à appliquer"></select>
+                  <select id="px-q-campaign" title="Campagne à qualifier"></select>
+                  <label class="px-inline-field" title="Nombre maximal de prospects traités sur ce lot">
+                    <span>Lot</span>
+                    <input type="number" id="px-q-limit" min="1" max="200" value="20" />
+                  </label>
+                  <label class="px-check" title="Démarre automatiquement llama-server (port 8083) si Ajean est éteint">
+                    <input type="checkbox" id="px-q-autostart" checked />
+                    <span>Auto-start IA</span>
+                  </label>
+                  <button class="btn btn-primary btn-sm" id="px-q-run" type="button">Qualifier avec l'IA</button>
+                  <button class="btn btn-secondary btn-sm" id="px-q-crawl" type="button" title="Crawl 3–5 pages et signaux métier sans utiliser le GPU">Crawl seul (0 GPU)</button>
+                </div>
+                <div class="px-ai-bar px-nightly-bar">
+                  <label class="px-check" title="Enfile automatiquement la qualification IA juste après chaque recherche ou import CSV diagnostiqué">
+                    <input type="checkbox" id="px-auto-qualify" />
+                    <span>Qualifier auto après recherche</span>
+                  </label>
+                  <label class="px-check">
+                    <input type="checkbox" id="px-n-enabled" />
+                    <span>Routine nocturne (<code>--nightly</code>)</span>
+                  </label>
+                  <label class="px-inline-field">
+                    <span>Max/nuit</span>
+                    <input type="number" id="px-n-limit" min="1" max="200" value="25" />
+                  </label>
+                  <label class="px-inline-field">
+                    <span>Note min</span>
+                    <input type="number" id="px-n-min" min="0" max="10" value="3" />
+                  </label>
+                  <button class="btn btn-secondary btn-sm" id="px-n-save" type="button">Enregistrer</button>
+                </div>
+                <div class="px-pb-wrap">
+                  <div class="px-pb-chips" id="px-pb-chips"></div>
+                  <div class="px-pb-editor hidden" id="px-pb-editor"></div>
+                </div>
+                <div class="px-jobs-list hidden" id="px-jobs-list"></div>
+              </div>
+            </section>
+
+            <section class="card" id="px-mail-panel">
+              <div class="card-header-row" style="flex-wrap:wrap">
+                <h3>Envoi, SMTP/IMAP &amp; séquences</h3>
+                <div class="btn-row">
+                  <span class="px-pill" id="px-mail-pill">0/15 · Pause</span>
+                  <span class="px-pill px-pill-warn hidden" id="px-val-pill"></span>
+                </div>
+              </div>
+              <div class="px-ai-body">
+                <div class="px-mail-grid">
+                  <label class="px-field"><span>Nom affiché</span><input type="text" id="px-m-name" placeholder="Prénom Nom" /></label>
+                  <label class="px-field"><span>E-mail expéditeur</span><input type="text" id="px-m-from" placeholder="vous@exemple.com" /></label>
+                  <label class="px-field"><span>Serveur SMTP</span><input type="text" id="px-m-smtp-h" placeholder="smtp.exemple.com" /></label>
+                  <label class="px-field"><span>Port SMTP</span><input type="number" id="px-m-smtp-p" min="1" max="65535" /></label>
+                  <label class="px-field"><span>Serveur IMAP</span><input type="text" id="px-m-imap-h" placeholder="imap.exemple.com" /></label>
+                  <label class="px-field"><span>Port IMAP</span><input type="number" id="px-m-imap-p" min="1" max="65535" /></label>
+                  <label class="px-field"><span>Identifiant</span><input type="text" id="px-m-user" placeholder="vous@exemple.com" /></label>
+                  <label class="px-field"><span>Mot de passe</span><input type="password" id="px-m-pass" autocomplete="new-password" placeholder="Saisir le mot de passe" /></label>
+                  <label class="px-field"><span>Dossier Brouillons</span><input type="text" id="px-m-drafts" /></label>
+                  <label class="px-field"><span>Dossier Envoyés</span><input type="text" id="px-m-sent" /></label>
+                </div>
+                <div class="px-ai-bar px-nightly-bar">
+                  <label class="px-check" title="Active l'envoi automatique des séquences EXPLICITEMENT approuvées, dans le respect des quotas et fuseaux">
+                    <input type="checkbox" id="px-m-enabled" />
+                    <span>Activer l'envoi SMTP étalé</span>
+                  </label>
+                  <label class="px-inline-field"><span>Max/jour</span><input type="number" id="px-m-limit" min="1" max="100" /></label>
+                  <label class="px-inline-field"><span>Écart min</span><input type="number" id="px-m-gmin" min="1" max="180" /></label>
+                  <label class="px-inline-field"><span>max (min)</span><input type="number" id="px-m-gmax" min="1" max="240" /></label>
+                  <label class="px-inline-field"><span>Heures</span><input type="number" id="px-m-hstart" min="0" max="23" /><span>–</span><input type="number" id="px-m-hend" min="1" max="24" /></label>
+                  <label class="px-check"><input type="checkbox" id="px-m-wk" /><span>Lun–Ven</span></label>
+                </div>
+                <div class="px-d-actions" style="margin-top:0">
+                  <button class="btn btn-secondary btn-sm" id="px-m-save" type="button">Enregistrer</button>
+                  <button class="btn btn-secondary btn-sm" id="px-m-test" type="button">Tester SMTP &amp; IMAP</button>
+                  <button class="btn btn-secondary btn-sm" id="px-m-imap" type="button">Vérifier réponses IMAP</button>
+                  <button class="btn btn-primary btn-sm" id="px-open-val-panel" type="button">File de validation (0)</button>
+                  <span class="muted small" id="px-m-status"></span>
+                </div>
+              </div>
+            </section>
+
+            <div class="px-settings-pair">
+              <section class="card">
+                <h3>Signature &amp; prix cités dans les messages</h3>
+                <div class="form-grid" style="margin-top:10px">
+                  <div class="px-field">
+                    <span class="px-sig-head">Signature
+                      <select id="px-sig-lang" title="Une signature par langue ; vide = signature par défaut">
+                        <option value="">Par défaut (toutes langues)</option>
+                        <option value="fr">Français</option>
+                        <option value="pt">Portugais</option>
+                        <option value="es">Espagnol</option>
+                        <option value="en">Anglais</option>
+                      </select>
+                    </span>
+                    <textarea id="px-signature" rows="4" placeholder="Prénom Nom&#10;Développeur web&#10;Téléphone ou site"></textarea>
+                  </div>
+                  <div class="field-row">
+                    <label class="px-field" title="Cité aux commerces sans site. Vide = pas de prix.">
+                      <span>Création d'un site (facultatif)</span>
+                      <input type="text" id="px-site-price" maxlength="40" placeholder="R$ 600" />
+                    </label>
+                    <label class="px-field" title="Mensualité de maintenance. Vide = pas de prix.">
+                      <span>Maintenance / mois (facultatif)</span>
+                      <input type="text" id="px-monthly-price" maxlength="40" placeholder="R$ 80" />
+                    </label>
+                  </div>
+                  <div>
+                    <button class="btn btn-secondary btn-sm" id="px-signature-save" type="button">Enregistrer</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="card" id="px-hygiene">
+                <div class="card-header-row" style="flex-wrap:wrap">
+                  <h3>Hygiène &amp; liste d'exclusion</h3>
+                  <div class="btn-row">
+                    <span class="px-pill" id="px-sup-count">0</span>
+                    <span class="px-pill px-pill-warn hidden" id="px-mx-pill"></span>
+                  </div>
+                </div>
+                <div class="px-hygiene-bar">
+                  <input type="text" id="px-sup-val" placeholder="email@domaine.com ou domaine.com" />
+                  <select id="px-sup-reason">
+                    <option value="opt_out">Refus (opt-out)</option>
+                    <option value="bounce">Rebond (bounce)</option>
+                    <option value="client">Déjà client</option>
+                    <option value="manual">Manuel</option>
+                  </select>
+                  <button class="btn btn-secondary btn-sm" id="px-sup-add" type="button">Exclure</button>
+                  <button class="btn btn-secondary btn-sm" id="px-mx-batch" type="button" title="Vérifie l'enregistrement DNS MX des prospects actifs non encore contrôlés">Vérifier les MX (0)</button>
+                </div>
+                <div class="px-sup-list" id="px-sup-list"></div>
+              </section>
+            </div>
+          </div>
         </div>
       </div>`;
 
@@ -450,16 +639,22 @@
   }
 
   function bindShell() {
+    root.querySelectorAll(".subtab[data-pxsec]").forEach((btn) =>
+      btn.addEventListener("click", () => setSection(btn.dataset.pxsec))
+    );
+    $("#px-go-new-search")?.addEventListener("click", () => {
+      setSection("search");
+      setTimeout(() => (st.scope === "agencies" ? $("#px-depts") : $("#px-place"))?.focus(), 40);
+    });
+
+    $("#px-show-not-agency")?.addEventListener("change", async (e) => {
+      st.includeNotAgency = Boolean(e.target.checked);
+      await refreshStatus();
+      await loadList();
+    });
+
     root.querySelectorAll(".px-mode").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        st.mode = btn.dataset.mode;
-        root.querySelectorAll(".px-mode").forEach((b) => b.classList.toggle("active", b === btn));
-        $("#px-form-search").classList.toggle("hidden", st.mode !== "search");
-        $("#px-form-urls").classList.toggle("hidden", st.mode !== "urls");
-        $("#px-form-csv").classList.toggle("hidden", st.mode !== "csv");
-        $("#px-form-agencies").classList.toggle("hidden", st.mode !== "agencies");
-        $("#px-form-places").classList.toggle("hidden", st.mode !== "places");
-      })
+      btn.addEventListener("click", () => setSearchMode(btn.dataset.mode))
     );
 
     $("#px-naf-preset").addEventListener("change", (e) => {
@@ -571,10 +766,6 @@
       }
     });
 
-    $("#px-hygiene").addEventListener("toggle", (e) => {
-      if (e.target.open) loadSuppressions();
-    });
-
     $("#px-sup-add").addEventListener("click", async () => {
       const val = $("#px-sup-val").value.trim();
       if (!val) return;
@@ -650,8 +841,9 @@
           st.filters.status = "active";
           renderTabs();
           renderHistory();
+          setSection("prospects");
           await loadList();
-          $("#px-list").scrollIntoView({ behavior: "smooth", block: "start" });
+          window.scrollTo({ top: 0, behavior: "smooth" });
         } else if (btn.dataset.act === "run") {
           await api(`searches/${search.id}/run`, { method: "POST", body: {} });
           $("#px-result").classList.add("hidden");
@@ -800,8 +992,8 @@
       finally { e.target.disabled = false; }
     });
 
-    $("#px-open-val").addEventListener("click", openValidationQueue);
-    $("#px-open-val-panel").addEventListener("click", openValidationQueue);
+    $("#px-open-val").addEventListener("click", () => navigateSidebar("px-validation"));
+    $("#px-open-val-panel").addEventListener("click", () => navigateSidebar("px-validation"));
     let typing = null;
     $("#px-q").addEventListener("input", (e) => {
       clearTimeout(typing);
@@ -884,19 +1076,21 @@
       vPill.classList.toggle("hidden", !qnVal);
     }
     const vBtn1 = $("#px-open-val");
-    if (vBtn1) vBtn1.textContent = `File de validation (${qnVal})`;
+    if (vBtn1) {
+      vBtn1.textContent = `File de validation (${qnVal})`;
+      vBtn1.classList.toggle("px-btn-accent", qnVal > 0);
+    }
     const vBtn2 = $("#px-open-val-panel");
     if (vBtn2) vBtn2.textContent = `File de validation (${qnVal})`;
+    const secP = $("#px-sec-prospects-badge");
+    if (secP) secP.textContent = String(count("active"));
+    const naCount = $("#px-na-count");
+    if (naCount) naCount.textContent = String(c.scopes?.agencies?.not_agency ?? c.not_agency ?? 0);
     const mStat = $("#px-m-status");
     if (mStat && o.mail_enabled && o.next_send_at && new Date(o.next_send_at).getTime() > Date.now()) {
       mStat.textContent = `Prochain envoi après ${new Date(o.next_send_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
     }
-
-    const badge = document.getElementById("nav-badge-prospection");
-    if (badge) {
-      badge.textContent = String(c.serious_new || 0);
-      badge.title = "Prospects à trier avec un défaut sérieux";
-    }
+    syncSidebarBadges(c, st.outreach);
   }
 
   function fillMailSettings(s) {
@@ -924,23 +1118,22 @@
     if (wk) wk.checked = (s.mail_weekdays_only ?? "1") === "1";
   }
 
-  async function openValidationQueue() {
+  async function openValidationQueue(alreadyInSection = false) {
     try {
-      const res = await api("validation-queue?limit=60");
+      const qs = st.valScope ? `?limit=60&scope=${encodeURIComponent(st.valScope)}` : "?limit=60";
+      const res = await api(`validation-queue${qs}`);
       st.valItems = res.items || [];
       st.outreach = res.outreach || st.outreach;
       st.valIdx = 0;
       st.valOpen = true;
+      if (!alreadyInSection) setSection("validation", { skipLoad: true });
       renderValidation();
     } catch (err) { toast(err.message, "err"); }
   }
 
   function closeValidationQueue() {
     st.valOpen = false;
-    $("#px-val")?.classList.add("hidden");
-    $("#px-split")?.classList.remove("hidden");
-    loadList();
-    refreshStatus();
+    navigateSidebar(st.lastScopeView || "px-sites");
   }
 
   function _collectValSteps() {
@@ -994,17 +1187,38 @@
 
   function renderValidation() {
     const box = $("#px-val");
-    const split = $("#px-split");
-    if (!box || !split) return;
-    if (!st.valOpen) { box.classList.add("hidden"); split.classList.remove("hidden"); return; }
-    box.classList.remove("hidden");
-    split.classList.add("hidden");
+    if (!box) return;
+    if (!st.valOpen) { box.innerHTML = ""; return; }
+    const scopePills = `
+      <div class="pills px-val-scope-pills" role="group" aria-label="Filtrer la validation par type">
+        <button class="pill${st.valScope === "" ? " active" : ""}" type="button" data-vscope="">Tous</button>
+        <button class="pill${st.valScope === "sites" ? " active" : ""}" type="button" data-vscope="sites">Sites</button>
+        <button class="pill${st.valScope === "agencies" ? " active" : ""}" type="button" data-vscope="agencies">Agences</button>
+      </div>`;
+    const bindScopePills = () => {
+      box.querySelectorAll("[data-vscope]").forEach((b) =>
+        b.addEventListener("click", () => {
+          st.valScope = b.dataset.vscope;
+          openValidationQueue(true);
+        })
+      );
+    };
     const item = st.valItems[st.valIdx];
     if (!item) {
-      box.innerHTML = `<div class="px-empty"><strong>File de validation vide.</strong><br>Toutes les fiches qualifiées ont été traitées. Lance une qualification IA pour en ajouter d'autres.<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" id="px-v-back" type="button">← Retour à la liste</button></div></div>`;
+      box.innerHTML = `
+        <div class="px-val-head">
+          <div class="px-d-actions" style="margin-top:0">
+            <button class="btn btn-ghost btn-sm" id="px-v-back" type="button">← Retour</button>
+            <strong>File de validation</strong>
+          </div>
+          ${scopePills}
+        </div>
+        <div class="px-empty"><strong>File de validation vide${st.valScope === "sites" ? " (sites)" : st.valScope === "agencies" ? " (agences)" : ""}.</strong><br>Toutes les fiches qualifiées correspondantes ont été traitées. Lance une qualification IA depuis <strong>Réglages &amp; envoi</strong> pour en ajouter d'autres.</div>`;
       $("#px-v-back").addEventListener("click", closeValidationQueue);
+      bindScopePills();
       return;
     }
+    const itemIsAg = isAgencyItem(item);
     const ai = item.ai || {};
     const rows = (item.sequence_rows && item.sequence_rows.length)
       ? item.sequence_rows
@@ -1023,13 +1237,17 @@
           <strong>File de validation · ${st.valIdx + 1} / ${st.valItems.length}</strong>
           <span class="muted small">${mailOn ? "Envoi SMTP étalé actif" : "Envoi SMTP en pause (les séquences approuvées attendront que tu l'actives)"}</span>
         </div>
-        <span class="muted small">Raccourcis : <code>V</code> approuver · <code>D</code> brouillon IMAP · <code>X</code> écarter · <code>S</code> passer · <code>Échap</code> fermer</span>
+        <div class="px-d-actions" style="margin-top:0">
+          ${scopePills}
+          <span class="muted small">Raccourcis : <code>V</code> approuver · <code>D</code> brouillon · <code>X</code> écarter · <code>S</code> passer</span>
+        </div>
       </div>
       <div class="px-val-grid">
         <div class="px-val-left">
           <div class="px-d-head" style="padding-bottom:10px">
             <span class="px-score px-score-lg ${scoreClass(item.ai_score ?? item.opportunity)}">${item.ai_score ?? item.opportunity}</span>
             <div class="px-d-title">
+              <div style="margin-bottom:4px"><span class="px-scope-badge${itemIsAg ? "" : " is-site"}">${itemIsAg ? "Agence web" : "Diagnostic site"}</span></div>
               <h3>${esc(item.name)}</h3>
               ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(item.host_key || link)}</a>` : ""}
               <div class="muted small">${esc([item.trade, item.place, (item.country || "").toUpperCase()].filter(Boolean).join(" · "))}</div>
@@ -1062,6 +1280,7 @@
         </div>
       </div>`;
     $("#px-v-back").addEventListener("click", closeValidationQueue);
+    bindScopePills();
     $("#px-v-approve").addEventListener("click", () => valAction("approve"));
     $("#px-v-draft").addEventListener("click", () => valAction("draft"));
     $("#px-v-send").addEventListener("click", () => { if (window.confirm(`Envoyer immédiatement J+0 à ${$("#px-v-to").value} ?`)) valAction("send"); });
@@ -1202,7 +1421,10 @@
 
   async function loadSearches() {
     try {
-      st.searches = (await api("searches")).searches;
+      const qs = st.active && (st.section === "prospects" || st.section === "search")
+        ? `?scope=${encodeURIComponent(st.scope)}`
+        : "";
+      st.searches = (await api(`searches${qs}`)).searches;
       renderHistory();
     } catch {
       /* l'historique est secondaire : on réessaiera au prochain passage */
@@ -1218,18 +1440,31 @@
   function renderHistory() {
     const list = $("#px-history-list");
     if (!list) return;
-    $("#px-history-count").textContent = String(st.searches.length);
-    $("#px-history").classList.toggle("hidden", !st.searches.length);
+    const n = String(st.searches.length);
+    const c1 = $("#px-history-count");
+    if (c1) c1.textContent = n;
+    const c2 = $("#px-history-count-card");
+    if (c2) c2.textContent = n;
+    if (!st.searches.length) {
+      list.innerHTML = `<div class="muted small" style="padding:18px 4px;text-align:center">Aucune recherche enregistrée pour l'instant. Lance ta première recherche ci-dessus.</div>`;
+      return;
+    }
     const running = !!st.job?.running;
     list.innerHTML = st.searches.map((s) => {
       const when = s.last_run_at || s.created_at;
       const runs = s.runs > 1 ? ` · lancée ${s.runs} fois` : "";
-      const what = s.kind === "agencies" ? "agence" : "commerce";
-      const stats = [
-        `<strong>${s.total}</strong> ${what}${s.total > 1 ? "s" : ""}`,
-        `<strong>${s.serious}</strong> cible${s.serious > 1 ? "s" : ""} possible${s.serious > 1 ? "s" : ""} (note 4 et plus)`,
-        s.contacted ? `<strong>${s.contacted}</strong> contacté${s.contacted > 1 ? "s" : ""}` : "",
-      ].filter(Boolean).join(" · ");
+      const isAgRow = s.scope === "agencies" || s.kind === "agencies";
+      const stats = isAgRow
+        ? [
+            `<strong>${s.confirmed_agencies ?? s.total}</strong> agence${(s.confirmed_agencies ?? s.total) > 1 ? "s" : ""} confirmée${(s.confirmed_agencies ?? s.total) > 1 ? "s" : ""}`,
+            s.not_agency ? `<strong>${s.not_agency}</strong> hors-agence${s.not_agency > 1 ? "s" : ""}` : "",
+            s.contacted ? `<strong>${s.contacted}</strong> contactée${s.contacted > 1 ? "s" : ""}` : "",
+          ].filter(Boolean).join(" · ")
+        : [
+            `<strong>${s.total}</strong> commerce${s.total > 1 ? "s" : ""}`,
+            `<strong>${s.serious}</strong> cible${s.serious > 1 ? "s" : ""} possible${s.serious > 1 ? "s" : ""} (note 4 et plus)`,
+            s.contacted ? `<strong>${s.contacted}</strong> contacté${s.contacted > 1 ? "s" : ""}` : "",
+          ].filter(Boolean).join(" · ");
       const runTitle = s.kind === "place"
         ? "Cherche à nouveau : ajoute les nouveaux commerces et refait le diagnostic des autres, sans toucher à ton suivi"
         : s.kind === "agencies"
@@ -1286,22 +1521,23 @@
 
   async function refreshStatus() {
     try {
-      const data = await api("status");
+      const scoped = st.active && (st.section === "prospects" || st.section === "search");
+      const qs = scoped
+        ? `?scope=${encodeURIComponent(st.scope)}&include_not_agency=${st.scope === "agencies" && !st.includeNotAgency ? "0" : "1"}`
+        : "";
+      const data = await api(`status${qs}`);
       st.job = data.job;
       st.counts = data.counts;
       st.outreach = data.outreach || st.outreach;
       st.queue = data.queue || { pending: 0, paused: 0, running: 0 };
       st.jobs = data.jobs || [];
-      if (!st.active) {
-        const badge = document.getElementById("nav-badge-prospection");
-        if (badge) badge.textContent = String(data.counts.serious_new || 0);
-        return;
-      }
+      syncSidebarBadges(data.counts, st.outreach);
+      if (!st.active) return;
       renderTabs();
       renderJob();
       renderJobsList();
-      if (data.job.running || st.wasRunning) await loadList();
-      if (st.wasRunning && !data.job.running && st.selectedId) selectProspect(st.selectedId);
+      if ((data.job.running || st.wasRunning) && st.section === "prospects") await loadList();
+      if (st.wasRunning && !data.job.running && st.selectedId && st.section === "prospects") selectProspect(st.selectedId);
       if (st.wasRunning !== !!data.job.running) await loadSearches(); // début ou fin de tâche : compteurs et boutons à jour
       st.wasRunning = !!data.job.running;
     } catch {
@@ -1321,7 +1557,16 @@
 
   async function loadList() {
     const f = st.filters;
-    const params = new URLSearchParams({ status: f.status, campaign: f.campaign, min: String(f.min), email: f.email || "", ai: f.ai || "", q: f.q });
+    const params = new URLSearchParams({
+      status: f.status,
+      campaign: f.campaign,
+      min: String(f.min),
+      email: f.email || "",
+      ai: f.ai || "",
+      q: f.q,
+      scope: st.scope,
+      include_not_agency: st.scope === "agencies" && !st.includeNotAgency ? "0" : "1",
+    });
     try {
       const data = await api(`prospects?${params}`);
       st.rows = data.prospects;
@@ -1336,8 +1581,9 @@
     if (!st.rows.length) {
       const empty = (st.counts?.total || 0) === 0;
       list.innerHTML = `<div class="px-empty">${empty
-        ? "<strong>Aucun prospect pour l'instant.</strong><br>Choisis un métier et une ville ci-dessus, ou colle une liste d'adresses."
+        ? `<strong>Aucun prospect pour l'instant.</strong><br>Lance une recherche par métier et ville, par code NAF, Google Places ou import CSV.<div style="margin-top:12px"><button class="btn px-btn-accent btn-sm" id="px-empty-search" type="button">+ Lancer une recherche</button></div>`
         : "Aucun prospect ne correspond à ces filtres."}</div>`;
+      $("#px-empty-search")?.addEventListener("click", () => setSection("search"));
       return;
     }
     list.innerHTML = st.rows.map((p) => {
@@ -1383,7 +1629,10 @@
   // ------------------------------------------------------------------ Détail
 
   async function selectProspect(id) {
-    if (st.selectedId !== id) st.seqStep = 1;
+    if (st.selectedId !== id) {
+      st.seqStep = 1;
+      st.detailTab = "overview";
+    }
     st.selectedId = id;
     renderList();
     try {
@@ -1403,13 +1652,19 @@
     const box = $("#px-detail");
     const p = st.detail;
     if (!p) {
+      const isAg = st.scope === "agencies";
       box.innerHTML = `<div class="px-detail-empty">
-        <div class="px-scale">
+        <div class="px-scale">${isAg ? `
+          <div><span class="px-score px-s-high">8</span> Agence confirmée : spécialités alignées, e-mail et/ou recrutement.</div>
+          <div><span class="px-score px-s-mid">5</span> Agence possible : à vérifier avant de proposer un renfort.</div>
+          <div><span class="px-score px-s-low">1</span> Peu prioritaire ou sans e-mail exploitable.</div>` : `
           <div><span class="px-score px-s-high">8</span> Très prometteur : un défaut que les visiteurs voient.</div>
           <div><span class="px-score px-s-mid">5</span> Défaut sérieux, à expliquer.</div>
-          <div><span class="px-score px-s-low">1</span> Site en bon état : pas une cible.</div>
+          <div><span class="px-score px-s-low">1</span> Site en bon état : pas une cible.</div>`}
         </div>
-        <p class="muted small">Clique un prospect pour voir le diagnostic, le contact trouvé et le message prêt à envoyer.</p>
+        <p class="muted small">${isAg
+          ? "Clique une agence pour voir sa fiche registre, ses spécialités, son contact et le message de partenariat."
+          : "Clique un prospect pour voir le diagnostic, le contact trouvé et le message prêt à envoyer."}</p>
       </div>`;
       return;
     }
@@ -1437,12 +1692,12 @@
 
     const ag = a.agency || null;
     const isAgency = p.kind === "agency" || p.kind === "not_agency";
-    const regBits = [
+    const regBits = ag ? [
       ag.siren ? `<a href="https://annuaire-entreprises.data.gouv.fr/entreprise/${esc(ag.siren)}" target="_blank" rel="noopener">SIREN ${esc(ag.siren)}</a>` : "",
       ag.naf_label ? esc(ag.naf_label) : "",
       ag.effectif_label ? esc(ag.effectif_label) : "",
       ag.created ? `créée en ${esc(String(ag.created).slice(0, 4))}` : "",
-    ].filter(Boolean);
+    ].filter(Boolean) : [];
     const agencySection = isAgency && ag ? `
       <section class="px-d-sec">
         <h4>Ce qu'on sait de l'agence</h4>
@@ -1555,82 +1810,97 @@
       ? `<div class="px-events">${p.events.slice(0, 6).map((ev) => `<div class="px-ev"><span class="muted small">${esc(dayLabel(ev.created_at))}</span> <strong>${esc(EV_LABEL[ev.kind] || ev.kind)}</strong> <span class="muted small">${esc(ev.detail)}</span></div>`).join("")}</div>`
       : "";
 
+    const dtab = st.detailTab || "overview";
+    const msgTabLabel = seqRows.length > 1 ? `Message (${seqRows.length})` : "Message";
     box.innerHTML = `
-      <header class="px-d-head">
-        <span class="px-score px-score-lg ${p.kind === "pending" ? "px-s-wait" : scoreClass(p.opportunity)}">${p.kind === "pending" ? "…" : p.opportunity}</span>
-        <div class="px-d-title">
-          <h3>${esc(p.name)}</h3>
-          ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.host_key || link)}</a>` : `<span class="muted">Pas de site connu</span>`}
-          <div class="muted small">${esc([p.trade, p.place].filter(Boolean).join(" · "))}${p.audited_at ? " · diagnostiqué " + ago(p.audited_at) : ""}</div>
-        </div>
-      </header>
-
-      ${alerts.join("")}
-
-      <section class="px-d-sec">
-        <div class="px-d-row">
-          <h4>Analyse IA &amp; signaux métier</h4>
-          <div class="px-d-actions" style="margin-top:0">
-            ${pbSelect}
-            <button class="btn btn-secondary btn-sm" id="px-deep-ai" ${aiOn ? "" : "disabled"} title="Crawle 3 à 5 pages, extrait les signaux métier et lance l'agent local">Analyser (IA)</button>
+      <div class="px-d-top">
+        <header class="px-d-head">
+          <span class="px-score px-score-lg ${p.kind === "pending" ? "px-s-wait" : scoreClass(p.opportunity)}">${p.kind === "pending" ? "…" : p.opportunity}</span>
+          <div class="px-d-title">
+            <h3>${esc(p.name)}</h3>
+            ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.host_key || link)}</a>` : `<span class="muted small">Pas de site connu</span>`}
+            <div class="muted xs">${esc([p.trade, p.place].filter(Boolean).join(" · "))}${p.audited_at ? " · diagnostiqué " + ago(p.audited_at) : ""}</div>
           </div>
+        </header>
+        ${alerts.join("")}
+        <div class="px-d-tabs" role="tablist">
+          <button class="px-d-tab${dtab === "overview" ? " active" : ""}" type="button" data-pxdtab="overview">Synthèse</button>
+          <button class="px-d-tab${dtab === "message" ? " active" : ""}" type="button" data-pxdtab="message">${esc(msgTabLabel)}</button>
+          <button class="px-d-tab${dtab === "followup" ? " active" : ""}" type="button" data-pxdtab="followup">Suivi</button>
         </div>
-        ${sigChips ? `<div class="px-chips" style="margin-bottom:8px">${sigChips}</div>` : ""}
-        ${sigData.stats?.pages_fetched ? `<div class="muted small" style="margin-bottom:6px">${sigData.stats.pages_fetched} page(s) crawlée(s)${sigData.crawled_at ? " · " + ago(sigData.crawled_at) : ""}</div>` : ""}
-        ${aiBlock}
-      </section>
+      </div>
 
-      ${agencySection || `<section class="px-d-sec">
-        <h4>Ce que le diagnostic a trouvé</h4>
-        <ul class="px-defects">${defects}</ul>
-        ${facts ? `<div class="px-facts">${facts}</div>` : ""}
-        ${notes}
-      </section>`}
+      <div class="px-d-scroll">
+        <div data-pxdpanel="overview"${dtab !== "overview" ? ' class="hidden"' : ""}>
+          <section class="px-d-sec">
+            <div class="px-d-row">
+              <h4>Analyse IA &amp; signaux métier</h4>
+              <div class="px-d-actions" style="margin-top:0">
+                ${pbSelect}
+                <button class="btn btn-secondary btn-xs" id="px-deep-ai" ${aiOn ? "" : "disabled"} title="Crawle 3 à 5 pages, extrait les signaux métier et lance l'agent local">Analyser (IA)</button>
+              </div>
+            </div>
+            ${sigChips ? `<div class="px-chips" style="margin-bottom:8px">${sigChips}</div>` : ""}
+            ${sigData.stats?.pages_fetched ? `<div class="muted xs" style="margin-bottom:6px">${sigData.stats.pages_fetched} page(s) crawlée(s)${sigData.crawled_at ? " · " + ago(sigData.crawled_at) : ""}</div>` : ""}
+            ${aiBlock}
+          </section>
 
-      <section class="px-d-sec">
-        <h4>Contact</h4>
-        ${contactHtml}
-      </section>
+          ${agencySection || `<section class="px-d-sec">
+            <h4>Diagnostic technique</h4>
+            <ul class="px-defects">${defects}</ul>
+            ${facts ? `<div class="px-facts">${facts}</div>` : ""}
+            ${notes}
+          </section>`}
 
-      <section class="px-d-sec">
-        <div class="px-d-row">
-          <h4>Message</h4>
-          <div class="px-d-actions" style="margin-top:0">${seqTabs}${localeSelect}</div>
+          <section class="px-d-sec">
+            <h4>Contact</h4>
+            ${contactHtml}
+          </section>
         </div>
-        ${seqFollowBox}
-        <label class="px-field px-subject">
-          <span>Objet de l'e-mail</span>
-          <input type="text" id="px-subject" value="${esc(p.subject || "")}" placeholder="Objet" />
-        </label>
-        <textarea id="px-message" rows="11" placeholder="${isAgency ? "Pas de message : ce n'est pas une agence web." : "Pas de message : rien de sérieux à signaler sur ce site."}">${esc(msg)}</textarea>
-        ${p.message_note ? `<p class="px-note">${esc(p.message_note)}</p>` : ""}
-        <div class="px-d-actions">
-          <button class="btn btn-primary btn-sm" id="px-copy">Copier le message</button>
-          <button class="btn btn-secondary btn-sm" id="px-seq-approve" ${p.email && !p.suppressed ? "" : "disabled"} title="Approuve J+0 et programme les relances">Approuver séquence</button>
-          <button class="btn btn-secondary btn-sm" id="px-seq-draft" ${p.email && !p.suppressed ? "" : "disabled"} title="Dépose J+0 dans le dossier Brouillons IMAP (Thunderbird)">Brouillon IMAP</button>
-          ${step1?.status === "imap_draft" ? `<button class="btn btn-secondary btn-sm" id="px-seq-mark-sent" data-mid="${esc(step1.id)}">Marquer envoyé</button>` : ""}
-          ${hasActiveSeq ? `<button class="btn btn-danger-ghost btn-sm" id="px-seq-cancel">Arrêter séquence</button>` : ""}
-          <button class="btn btn-ghost btn-sm" id="px-ai" ${aiOn ? "" : "disabled"} title="Réécrit le message avec ton agent local">Réécrire IA</button>
-          <button class="btn btn-ghost btn-sm" id="px-template" title="Revenir au modèle fixe">Modèle</button>
-          <span class="muted small" id="px-engine">${engine}</span>
-        </div>
-      </section>
 
-      <section class="px-d-sec">
-        <h4>Suivi</h4>
-        <div class="px-sts">${statuses}</div>
-        <div class="px-follow">
-          <label class="px-field"><span>Relancer le</span><input type="date" id="px-follow" value="${esc(p.follow_up_date)}" /></label>
-          <button class="btn btn-secondary btn-sm" id="px-contacted" title="Passe en « Contacté » et programme une relance dans 7 jours">Contacté aujourd'hui</button>
+        <div data-pxdpanel="message"${dtab !== "message" ? ' class="hidden"' : ""}>
+          <section class="px-d-sec">
+            <div class="px-d-row">
+              <h4>Message d'approche</h4>
+              <div class="px-d-actions" style="margin-top:0">${seqTabs}${localeSelect}</div>
+            </div>
+            ${seqFollowBox}
+            <label class="px-field px-subject">
+              <span>Objet de l'e-mail</span>
+              <input type="text" id="px-subject" value="${esc(p.subject || "")}" placeholder="Objet" />
+            </label>
+            <textarea id="px-message" rows="12" placeholder="${isAgency ? "Pas de message : ce n'est pas une agence web." : "Pas de message : rien de sérieux à signaler sur ce site."}">${esc(msg)}</textarea>
+            ${p.message_note ? `<p class="px-note">${esc(p.message_note)}</p>` : ""}
+            <div class="px-d-actions">
+              <button class="btn btn-primary btn-sm" id="px-copy">Copier le message</button>
+              <button class="btn btn-secondary btn-sm" id="px-seq-approve" ${p.email && !p.suppressed ? "" : "disabled"} title="Approuve J+0 et programme les relances">Approuver séquence</button>
+              <button class="btn btn-secondary btn-sm" id="px-seq-draft" ${p.email && !p.suppressed ? "" : "disabled"} title="Dépose J+0 dans le dossier Brouillons IMAP (Thunderbird)">Brouillon IMAP</button>
+              ${step1?.status === "imap_draft" ? `<button class="btn btn-secondary btn-sm" id="px-seq-mark-sent" data-mid="${esc(step1.id)}">Marquer envoyé</button>` : ""}
+              ${hasActiveSeq ? `<button class="btn btn-danger-ghost btn-sm" id="px-seq-cancel">Arrêter séquence</button>` : ""}
+              <button class="btn btn-ghost btn-sm" id="px-ai" ${aiOn ? "" : "disabled"} title="Réécrit le message avec ton agent local">Réécrire IA</button>
+              <button class="btn btn-ghost btn-sm" id="px-template" title="Revenir au modèle fixe">Modèle</button>
+              <span class="muted xs" id="px-engine">${engine}</span>
+            </div>
+          </section>
         </div>
-        <textarea id="px-notes" rows="3" placeholder="Notes : à qui j'ai écrit, par quel canal, ce qu'il a répondu…">${esc(p.notes)}</textarea>
-        ${eventsHtml}
-      </section>
 
-      <footer class="px-d-foot">
-        <button class="btn btn-ghost btn-sm" id="px-reaudit" ${p.website ? "" : "disabled"}>${isAgency ? "Revisiter le site" : "Refaire le diagnostic"}</button>
-        <button class="btn btn-danger-ghost btn-sm" id="px-delete">Supprimer</button>
-      </footer>`;
+        <div data-pxdpanel="followup"${dtab !== "followup" ? ' class="hidden"' : ""}>
+          <section class="px-d-sec">
+            <h4>Statut &amp; relance</h4>
+            <div class="px-sts">${statuses}</div>
+            <div class="px-follow">
+              <label class="px-field"><span>Relancer le</span><input type="date" id="px-follow" value="${esc(p.follow_up_date)}" /></label>
+              <button class="btn btn-secondary btn-sm" id="px-contacted" title="Passe en « Contacté » et programme une relance dans 7 jours">Contacté aujourd'hui</button>
+            </div>
+            <textarea id="px-notes" rows="4" placeholder="Notes : à qui j'ai écrit, par quel canal, ce qu'il a répondu…">${esc(p.notes)}</textarea>
+            ${eventsHtml}
+            <footer class="px-d-foot">
+              <button class="btn btn-ghost btn-sm" id="px-reaudit" ${p.website ? "" : "disabled"}>${isAgency ? "Revisiter le site" : "Refaire le diagnostic"}</button>
+              <button class="btn btn-danger-ghost btn-sm" id="px-delete">Supprimer</button>
+            </footer>
+          </section>
+        </div>
+      </div>`;
 
     bindDetail(p);
   }
@@ -1678,6 +1948,13 @@
 
   function bindDetail(p) {
     const box = $("#px-detail");
+    box.querySelectorAll(".px-d-tab[data-pxdtab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        st.detailTab = b.dataset.pxdtab;
+        box.querySelectorAll(".px-d-tab[data-pxdtab]").forEach((x) => x.classList.toggle("active", x === b));
+        box.querySelectorAll("[data-pxdpanel]").forEach((pan) => pan.classList.toggle("hidden", pan.dataset.pxdpanel !== st.detailTab));
+      })
+    );
     box.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy, "Copié")));
     // Le lien e-mail est construit au clic, avec l'objet et le message tels qu'ils sont à l'écran.
     // encodeURIComponent et non URLSearchParams : une messagerie afficherait les « + » à la place des espaces.
@@ -1845,7 +2122,19 @@
 
   // ------------------------------------------------------------------ Activation
 
-  async function activate() {
+  async function activate(view = "px-sites") {
+    const normalized = view === "prospection" ? "px-sites" : view;
+    const prevScope = st.scope;
+    st.navView = normalized;
+    if (normalized === "px-sites" || normalized === "px-agencies") {
+      st.scope = normalized === "px-agencies" ? "agencies" : "sites";
+      st.lastScopeView = normalized;
+      st.filters = filtersByScope[st.scope];
+      if (prevScope !== st.scope) {
+        st.selectedId = null;
+        st.detail = null;
+      }
+    }
     st.active = true;
     try {
       st.meta = await api("meta");
@@ -1854,10 +2143,19 @@
       return;
     }
     if (!root.querySelector(".px")) renderShell();
-    else if (st.detail) renderDetail();
+    applyScopeUI();
+
+    const targetSec = normalized === "px-validation" ? "validation"
+      : normalized === "px-settings" ? "settings"
+      : "prospects";
+    setSection(targetSec);
+    if (targetSec === "prospects") renderDetail();
+
     await refreshStatus();
-    await loadSearches();
-    await loadList();
+    if (targetSec === "prospects" || targetSec === "search") {
+      await loadSearches();
+      if (targetSec === "prospects") await loadList();
+    }
   }
 
   function deactivate() {
@@ -1878,7 +2176,8 @@
   });
 
   document.addEventListener("leadradar:view", (e) => {
-    if (e.detail?.view === "prospection") activate();
+    const v = e.detail?.view || "";
+    if (v === "prospection" || v.startsWith("px-")) activate(v);
     else if (st.active) deactivate();
   });
 

@@ -29,12 +29,31 @@
   const VIEW_TITLES = {
     feed: "Fil prioritaire",
     crm: "Pipeline CRM",
-    capture: "Capture Discord / Slack / LinkedIn",
-    manual: "Accès rapides — Sources manuelles",
-    directory: "Annuaire & Canaux",
-    sources: "Sources automatiques & IMAP",
+    capture: "Capturer un lead",
+    manual: "Routine & modèles",
+    directory: "Annuaire & stats",
+    sources: "Sources & IMAP",
     settings: "Profil, Offres & IA",
-    prospection: "Prospection — diagnostic de sites",
+    prospection: "Diagnostic de sites",
+    "px-sites": "Diagnostic de sites",
+    "px-agencies": "Agences web",
+    "px-validation": "File de validation",
+    "px-settings": "Réglages & envoi",
+  };
+
+  const VIEW_SUBTITLES = {
+    feed: "Opportunités collectées automatiquement et classées par pertinence.",
+    crm: "Suis tes prises de contact, relances et propositions en cours.",
+    capture: "Ajoute manuellement un message repéré sur Discord, Slack ou LinkedIn.",
+    manual: "Sources manuelles, checklist du jour, modèles d'approche et setup IMAP.",
+    directory: "Tes communautés et canaux personnalisables, et leur performance sur 7 jours.",
+    sources: "Gère les flux automatiques, la réception d'alertes IMAP et Reddit OAuth2.",
+    settings: "Profil lu par l'IA, offres phares, automatisation nocturne et moteur local.",
+    prospection: "Commerces, hôtels et PME : défauts visibles, création ou refonte.",
+    "px-sites": "Commerces, hôtels et PME : repère les défauts visibles et propose création ou refonte.",
+    "px-agencies": "Prospection B2B en marque blanche : agences qualifiées, technos et renfort senior.",
+    "px-validation": "Relis et approuve les séquences avant envoi (raccourcis V / D / X / S).",
+    "px-settings": "Playbooks, SMTP/IMAP, quotas, signatures et exclusions partagés entre sites et agences.",
   };
 
   const state = {
@@ -43,8 +62,12 @@
     totalLeads: 0,
     currentLead: null,
     sources: [],
+    srcFilter: "all",
+    srcSearch: "",
     directory: null,
     statusData: null,
+    activeKpi: null,
+    moreFiltersOpen: false,
     filters: {
       search: "",
       lang: "",
@@ -125,25 +148,61 @@
   // --------------------------------------------------------------------------- Thème & Navigation
 
   function initTheme() {
-    const saved = localStorage.getItem("leadradar_theme") || "dark";
-    document.documentElement.setAttribute("data-theme", saved);
-    $("#btn-theme-toggle").addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme");
-      const next = cur === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
+    const btn = $("#btn-theme-toggle");
+    const apply = (theme) => {
+      document.documentElement.setAttribute("data-theme", theme);
+      if (btn) btn.textContent = theme === "dark" ? "☀ Clair" : "☾ Sombre";
+    };
+    apply(localStorage.getItem("leadradar_theme") || "dark");
+    btn.addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      apply(next);
       localStorage.setItem("leadradar_theme", next);
     });
   }
 
+  function switchSubtab(group, tab) {
+    const bar = document.querySelector(`[data-tabgroup="${group}"]`);
+    if (bar) {
+      bar.querySelectorAll(".subtab[data-tab]").forEach((b) => {
+        const on = b.dataset.tab === tab;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+    }
+    document.querySelectorAll(`[data-panel^="${group}:"]`).forEach((p) => {
+      p.classList.toggle("hidden", p.dataset.panel !== `${group}:${tab}`);
+    });
+    if (group === "manual") {
+      $("#btn-reset-daily")?.classList.toggle("hidden", tab !== "daily");
+    }
+    if (group === "sources") {
+      $("#btn-open-add-source")?.classList.toggle("hidden", tab !== "auto");
+    }
+  }
+
+  function isProspectionView(view) {
+    return view === "prospection" || view.startsWith("px-");
+  }
+
   function switchView(view) {
     state.view = view;
+    const isPx = isProspectionView(view);
+    const domView = isPx ? "prospection" : view;
     $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-    $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
+    $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${domView}`));
     $("#page-title").textContent = VIEW_TITLES[view] || "LeadRadar";
-    $("#kpi-strip").classList.toggle("hidden", view === "settings" || view === "prospection");
+    const sub = $("#page-subtitle");
+    if (sub) sub.textContent = VIEW_SUBTITLES[view] || "";
+    $("#kpi-strip").classList.toggle("hidden", view !== "feed");
+    for (const cls of Array.from(document.body.classList)) {
+      if (cls.startsWith("view-is-")) document.body.classList.remove(cls);
+    }
+    document.body.classList.add(`view-is-${domView}`);
     // Les outils hébergés (prospection.js) ont leur propre page : on les prévient, sans rien savoir d'eux.
-    document.body.classList.toggle("tool-prospection", view === "prospection");
+    document.body.classList.toggle("tool-prospection", isPx);
     document.dispatchEvent(new CustomEvent("leadradar:view", { detail: { view } }));
+    window.scrollTo(0, 0);
 
     if (view === "feed") loadLeads();
     if (view === "crm") loadKanban();
@@ -163,14 +222,15 @@
       const st = data.stats || {};
       const ai = data.ai || {};
 
+      const fmt = (n) => Number(n ?? 0).toLocaleString("fr-FR");
       $("#kpi-threshold").textContent = st.threshold ?? 7;
-      $("#kpi-hot").textContent = st.hot ?? 0;
-      $("#kpi-new-high").textContent = st.new_high ?? 0;
-      $("#kpi-today").textContent = st.hot_today ?? 0;
-      $("#kpi-total").textContent = st.total ?? 0;
-      $("#kpi-pipeline").textContent = st.pipeline_active ?? 0;
-      $("#kpi-won").textContent = st.won ?? 0;
-      $("#kpi-ai").textContent = st.ai_scored ?? 0;
+      $("#kpi-hot").textContent = fmt(st.hot);
+      $("#kpi-new-high").textContent = fmt(st.new_high);
+      $("#kpi-today").textContent = fmt(st.hot_today);
+      $("#kpi-total").textContent = fmt(st.total);
+      $("#kpi-pipeline").textContent = fmt(st.pipeline_active);
+      $("#kpi-won").textContent = fmt(st.won);
+      $("#kpi-ai").textContent = fmt(st.ai_scored);
 
       $("#nav-badge-hot").textContent = st.new_high ?? 0;
       $("#nav-badge-crm").textContent = st.pipeline_active ?? 0;
@@ -185,14 +245,16 @@
         .join("\n");
 
       const langs = st.by_lang || {};
-      $("#kpi-langs").textContent = ["fr", "en", "es", "pt"]
-        .map((l) => `${l.toUpperCase()}: ${langs[l] || 0}`)
+      const langStr = ["fr", "en", "es", "pt"]
+        .map((l) => `${l.toUpperCase()} ${langs[l] || 0}`)
         .join(" · ");
+      $("#kpi-langs").textContent = langStr;
+      $("#kpi-langs").title = langStr;
 
       const auto = data.automation || {};
       const pill = $("#collect-status-pill");
       if (auto.nightly_running) {
-        pill.textContent = "Routine complète en cours…";
+        pill.textContent = "Routine complète…";
         pill.className = "status-pill busy";
       } else if (data.collecting) {
         pill.textContent = "Collecte en cours…";
@@ -200,12 +262,12 @@
       } else if (data.last_collect) {
         const lc = data.last_collect;
         pill.textContent = lc.error
-          ? `Erreur collecte`
-          : `Dernière collecte : +${lc.total_new || 0} nouveaux (${lc.sources_ok || 0} sources OK)`;
+          ? "Erreur collecte"
+          : `Collecte : +${lc.total_new || 0} (${lc.sources_ok || 0} OK)`;
         pill.className = `status-pill ${lc.error ? "" : "ok"}`;
       } else if (auto.last_nightly_summary) {
         const ns = auto.last_nightly_summary;
-        pill.textContent = `Briefing matin prêt : ${ns.ai_analyzed || 0} IA · ${ns.drafts_generated || 0} brouillons`;
+        pill.textContent = `Briefing prêt · ${ns.ai_analyzed || 0} IA · ${ns.drafts_generated || 0} brouillons`;
         pill.className = "status-pill ok";
       } else {
         pill.textContent = "Prêt";
@@ -254,15 +316,23 @@
 
       const hw = ai.hardware || {};
       const hwParts = [];
-      if (hw.vram_free_mb != null) hwParts.push(`VRAM libre : ${(hw.vram_free_mb / 1024).toFixed(1)} Go`);
-      if (hw.ram_avail_mb != null) hwParts.push(`RAM libre : ${(hw.ram_avail_mb / 1024).toFixed(1)} Go`);
-      $("#hw-line").textContent = hwParts.join(" · ");
+      if (hw.vram_free_mb != null) hwParts.push(`VRAM ${(hw.vram_free_mb / 1024).toFixed(1)} Go`);
+      if (hw.ram_avail_mb != null) hwParts.push(`RAM ${(hw.ram_avail_mb / 1024).toFixed(1)} Go`);
+      const hwEl = $("#hw-line");
+      hwEl.textContent = hwParts.join(" · ");
+      hwEl.title = hwParts.length ? `Mémoire libre — ${hwParts.join(" / ")}` : "";
 
       const nightLine = $("#night-line");
       if (nightLine) {
-        nightLine.textContent = auto.night_mode_enabled
-          ? `Mode Nuit : ${auto.night_time || "03:30"}${auto.last_nightly_date ? ` (dernière : ${auto.last_nightly_date})` : ""}`
-          : "Mode Nuit : désactivé";
+        if (auto.night_mode_enabled) {
+          const d = auto.last_nightly_date || "";
+          const shortD = /^\d{4}-\d{2}-\d{2}$/.test(d) ? ` (${d.slice(8)}/${d.slice(5, 7)})` : d ? ` (${d})` : "";
+          nightLine.textContent = `Mode Nuit · ${auto.night_time || "03:30"}${shortD}`;
+          nightLine.title = d ? `Dernière routine nocturne : ${d}` : "Routine nocturne activée";
+        } else {
+          nightLine.textContent = "Mode Nuit : désactivé";
+          nightLine.title = "";
+        }
       }
 
       const isBusy = Boolean(data.collecting || ai.running || auto.nightly_running);
@@ -359,14 +429,20 @@
       const stBadge = ld.status && ld.status !== "new"
         ? `<span class="badge badge-status-${esc(ld.status)}">${esc(STATUS_LABELS[ld.status] || ld.status)}</span>`
         : "";
-      const signals = (ld.heuristic_signals || []).slice(0, 4).map((sig) => {
-        const cls = sig.startsWith("⚠") ? "badge badge-warn" : "badge";
+      const signals = (ld.heuristic_signals || []).slice(0, 3).map((sig) => {
+        const cls = sig.startsWith("⚠") ? "signal-tag is-warn" : "signal-tag";
         return `<span class="${cls}">${esc(sig)}</span>`;
       }).join("");
 
-      const aiBlock = ld.ai_summary_fr
-        ? `<div class="lead-ai-note"><strong>IA :</strong> ${esc(ld.ai_summary_fr)}${ld.ai_proposed_offer ? ` · <em>${esc(ld.ai_proposed_offer)}</em>` : ""}</div>`
+      const hasAiSummary = Boolean(ld.ai_summary_fr);
+      const aiBlock = hasAiSummary
+        ? `<p class="lead-ai-note"><strong>IA ·</strong> ${esc(ld.ai_summary_fr)}</p>`
+          + (ld.ai_proposed_offer ? `<div class="lead-ai-offer" title="${esc(ld.ai_proposed_offer)}">Offre : ${esc(ld.ai_proposed_offer)}</div>` : "")
         : "";
+      const excerptBlock = !hasAiSummary && ld.body
+        ? `<p class="lead-excerpt">${esc(ld.body.slice(0, 260))}</p>`
+        : "";
+      const showAuthor = ld.author && !/^no[-_]?reply@/i.test(ld.author.trim());
 
       return `
         <article class="lead-card ${sc >= 7 ? "is-hot" : ""} ${ld.status === "replied" ? "is-replied" : ""}" data-id="${esc(ld.id)}">
@@ -381,13 +457,13 @@
               <span class="badge badge-lang">${esc(ld.lang || "en")}</span>
               <span class="badge badge-cat-${esc(cat)}">${esc(catLabel)}</span>
               ${stBadge}
-              <span class="muted small">${esc(ld.source_name)}</span>
-              <span class="muted small">· ${esc(relTime(ld.published_at))}</span>
-              ${ld.author ? `<span class="muted small">· ${esc(ld.author)}</span>` : ""}
+              <span class="lead-meta-text" title="${esc(ld.source_name)}">${esc(ld.source_name)}</span>
+              <span class="lead-meta-text">· ${esc(relTime(ld.published_at))}</span>
+              ${showAuthor ? `<span class="lead-meta-text">· ${esc(ld.author)}</span>` : ""}
             </div>
             <h3 class="lead-title">${esc(ld.title)}</h3>
             ${aiBlock}
-            ${ld.body ? `<p class="lead-excerpt">${esc(ld.body.slice(0, 260))}</p>` : ""}
+            ${excerptBlock}
             <div class="lead-footer">
               <div class="signals-row">${signals}</div>
               <div class="lead-quick-actions" data-stop-open="1">
@@ -419,26 +495,26 @@
         return `
           <div class="kanban-col">
             <div class="kanban-col-head">
-              <span>${esc(STATUS_LABELS[col])}</span>
-              <span class="badge">${items.length}</span>
+              <span class="kanban-col-title"><span class="kanban-dot kanban-dot-${esc(col)}"></span>${esc(STATUS_LABELS[col])}</span>
+              <span class="badge num">${items.length}</span>
             </div>
             ${items.length ? items.map((ld) => `
               <div class="kanban-card" data-id="${esc(ld.id)}">
                 <div class="lead-top" style="margin-bottom:0">
                   <span class="badge badge-lang">${esc(ld.lang)}</span>
-                  <span class="badge">${ld.effective_score}/10</span>
+                  <span class="badge num">${ld.effective_score}/10</span>
                   ${ld.estimated_value ? `<span class="badge badge-cat-freelance">${esc(ld.estimated_value)}</span>` : ""}
                 </div>
-                <div class="kanban-card-title">${esc(ld.title)}</div>
-                <div class="muted small">${esc(ld.source_name)}${ld.follow_up_date ? ` · Relance : ${esc(ld.follow_up_date)}` : ""}</div>
-                ${ld.notes ? `<div class="small" style="color:var(--text-muted)">${esc(ld.notes.slice(0, 100))}</div>` : ""}
+                <div class="kanban-card-title" title="${esc(ld.title)}">${esc(ld.title)}</div>
+                <div class="kanban-card-src" title="${esc(ld.source_name)}">${esc(ld.source_name)}${ld.follow_up_date ? ` · ${esc(ld.follow_up_date)}` : ""}</div>
+                ${ld.notes ? `<div class="kanban-card-note">${esc(ld.notes)}</div>` : ""}
                 <div class="kanban-card-actions" data-stop-open="1">
                   ${prevCol ? `<button class="icon-btn" data-move="${esc(prevCol)}" data-id="${esc(ld.id)}" title="Étape précédente">←</button>` : `<span></span>`}
-                  <a class="icon-btn" href="${esc(ld.external_url)}" target="_blank" rel="noopener">↗</a>
+                  <a class="icon-btn" href="${esc(ld.external_url)}" target="_blank" rel="noopener" title="Ouvrir">↗</a>
                   ${nextCol ? `<button class="icon-btn" data-move="${esc(nextCol)}" data-id="${esc(ld.id)}" title="Étape suivante">→</button>` : `<span></span>`}
                 </div>
               </div>
-            `).join("") : `<div class="muted small" style="padding:12px 4px">Aucun lead ici</div>`}
+            `).join("") : `<div class="kanban-empty">Aucun lead</div>`}
           </div>`;
       }).join("");
     } catch (e) {
@@ -607,11 +683,26 @@
     renderQuickList("#manual-weekly-agencies", hub.weekly_agencies || [], dailySet, "daily");
     // Les modèles de messages sont affichés et enregistrés par channels.js.
 
+    const allDaily = [...(hub.daily_chat || []), ...(hub.daily_reddit || []), ...(hub.daily_communities || [])];
+    const dailyDone = allDaily.filter((x) => dailySet.has(x.id)).length;
+    const dailyPct = allDaily.length ? Math.round((dailyDone / allDaily.length) * 100) : 0;
+    const dBadge = $("#manual-daily-badge");
+    if (dBadge) {
+      dBadge.textContent = `${dailyDone}/${allDaily.length}`;
+      dBadge.classList.toggle("subtab-badge-ok", allDaily.length > 0 && dailyDone === allDaily.length);
+    }
+    const dText = $("#daily-progress-text");
+    if (dText) dText.textContent = `${dailyDone} / ${allDaily.length} canaux consultés aujourd'hui (${dailyPct}%)`;
+    const dBar = $("#daily-progress-bar");
+    if (dBar) dBar.style.width = `${dailyPct}%`;
+
     const allSetup = hub.setup_imap || [];
     const doneCount = allSetup.filter((x) => setupSet.has(x.id)).length;
     const pct = allSetup.length ? Math.round((doneCount / allSetup.length) * 100) : 0;
     $("#imap-setup-progress").textContent = `${doneCount} / ${allSetup.length} configurées (${pct}%)`;
     $("#imap-setup-bar").style.width = `${pct}%`;
+    const sBadge = $("#manual-setup-badge");
+    if (sBadge) sBadge.textContent = `${doneCount}/${allSetup.length}`;
 
     const filteredSetup = allSetup.filter((x) => !state.setupLang || x.lang === state.setupLang);
     renderQuickList("#manual-setup-imap", filteredSetup, setupSet, "setup");
@@ -623,69 +714,106 @@
 
     // Perf par source
     const perf = (state.statusData && state.statusData.stats && state.statusData.stats.source_perf) || [];
+    const maxHot = Math.max(1, ...perf.map((r) => r.hot || 0));
     $("#source-perf-body").innerHTML = perf.length
-      ? perf.map((r) => `
+      ? perf.map((r) => {
+          const w = Math.round(((r.hot || 0) / maxHot) * 100);
+          return `
           <tr>
             <td><strong>${esc(r.source_name)}</strong></td>
-            <td>${r.total}</td>
-            <td><span class="badge s-high">${r.hot}</span></td>
-            <td>${r.engaged}</td>
-            <td>${r.won}</td>
-          </tr>`).join("")
-      : `<tr><td colspan="5" class="muted">Lance une collecte pour voir la performance par source.</td></tr>`;
+            <td class="col-num">${r.total}</td>
+            <td>
+              <span class="perf-bar-wrap">
+                <span class="perf-bar"><span class="perf-bar-fill" style="width:${w}%"></span></span>
+                <span class="badge ${r.hot ? "s-high" : ""} num">${r.hot}</span>
+              </span>
+            </td>
+            <td class="col-num">${r.engaged}</td>
+            <td class="col-num">${r.won ? `<span class="badge s-high">${r.won}</span>` : r.won}</td>
+          </tr>`;
+        }).join("")
+      : `<tr><td colspan="5" class="muted" style="text-align:center;padding:28px">Lance une collecte pour voir la performance par source.</td></tr>`;
 
     // La liste des communautés (affichage et édition) est gérée par directory.js.
   }
 
   // --------------------------------------------------------------------------- Vue Sources & IMAP
 
-  async function loadSourcesView() {
-    try {
-      const data = await api("/api/sources");
-      state.sources = data.sources || [];
-      const tbody = $("#sources-table-body");
-      // Les sources actives en panne d'abord, puis les muettes, puis les premiers échecs
-      const rank = { broken: 0, silent: 1, error: 2 };
-      const rows = [...state.sources].sort((a, b) => {
+  function renderSourcesTable() {
+    const tbody = $("#sources-table-body");
+    if (!tbody) return;
+    const all = state.sources || [];
+    const alertCount = all.filter((s) => s.enabled && ["broken", "silent", "error"].includes((s.health || {}).state)).length;
+    const tabBadge = $("#src-tab-count");
+    if (tabBadge) {
+      tabBadge.textContent = String(all.length);
+      tabBadge.classList.toggle("subtab-badge-warn", alertCount > 0);
+      tabBadge.title = alertCount ? `${alertCount} source(s) en alerte` : `${all.length} sources`;
+    }
+    const q = (state.srcSearch || "").trim().toLowerCase();
+    const flt = state.srcFilter || "all";
+    const rank = { broken: 0, silent: 1, error: 2 };
+    const rows = all
+      .filter((s) => {
+        if (flt === "enabled" && !s.enabled) return false;
+        if (flt === "disabled" && s.enabled) return false;
+        if (flt === "alert" && !(s.enabled && ["broken", "silent", "error"].includes((s.health || {}).state))) return false;
+        if (q && !`${s.name} ${s.id} ${s.type} ${s.lang}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => {
         const ra = a.enabled ? rank[(a.health || {}).state] ?? 3 : 4;
         const rb = b.enabled ? rank[(b.health || {}).state] ?? 3 : 4;
         return ra - rb;
       });
-      tbody.innerHTML = rows.map((s) => {
-        const run = s.run;
-        const h = s.health || {};
-        const since = h.since ? `dernier succès ${relTime(h.since)}` : "aucun succès enregistré";
-        let stHtml = `<span class="badge">Jamais lancé</span>`;
-        if (run) {
-          if (run.status !== "ok") {
-            stHtml = `<span class="badge badge-warn">${h.state === "broken" ? "En panne" : "Erreur"} · ${esc(h.detail || "")}</span>`
-              + `<div class="muted small" title="${esc(run.error)}">${esc((run.error || "").slice(0, 70))}</div>`
-              + `<div class="muted small">${esc(since)}</div>`;
-          } else if (h.state === "silent") {
-            stHtml = `<span class="badge badge-silent">Muette · ${esc(h.detail || "")}</span>`
-              + `<div class="muted small">${esc(h.since ? `dernière annonce lue ${relTime(h.since)}` : "aucune annonce lue depuis l'ajout")}</div>`;
-          } else {
-            stHtml = `<span class="badge s-high">OK · ${run.fetched_count} lus (+${run.new_count})</span><div class="muted small">${esc(relTime(run.last_run_at))}</div>`;
-          }
+
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Aucune source ne correspond à ce filtre.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map((s) => {
+      const run = s.run;
+      const h = s.health || {};
+      const since = h.since ? `dernier succès ${relTime(h.since)}` : "aucun succès";
+      let stHtml = `<span class="badge">Jamais lancé</span>`;
+      if (run) {
+        if (run.status !== "ok") {
+          stHtml = `<span class="badge badge-warn">${h.state === "broken" ? "En panne" : "Erreur"}${h.detail ? ` · ${esc(h.detail)}` : ""}</span>`
+            + `<div class="muted xs" title="${esc(run.error)}">${esc((run.error || "").slice(0, 80))}</div>`
+            + `<div class="muted xs">${esc(since)}</div>`;
+        } else if (h.state === "silent") {
+          stHtml = `<span class="badge badge-silent">Muette${h.detail ? ` · ${esc(h.detail)}` : ""}</span>`
+            + `<div class="muted xs">${esc(h.since ? `dernière annonce ${relTime(h.since)}` : "aucune annonce lue")}</div>`;
+        } else {
+          stHtml = `<span class="badge s-high">OK · ${run.fetched_count} lus (+${run.new_count})</span><div class="muted xs" style="margin-top:2px">${esc(relTime(run.last_run_at))}</div>`;
         }
-        const canDelete = s.id.startsWith("custom-");
-        const rowCls = !s.enabled ? "" : h.state === "broken" ? "src-down" : h.state === "silent" ? "src-silent" : "";
-        return `
-          <tr class="${rowCls}">
-            <td><input type="checkbox" class="src-toggle" data-sid="${esc(s.id)}" ${s.enabled ? "checked" : ""} style="width:auto" /></td>
-            <td><strong>${esc(s.name)}</strong><div class="muted small">${esc(s.id)}</div></td>
-            <td><code>${esc(s.type)}</code></td>
-            <td><span class="badge badge-lang">${esc(s.lang || "en")}</span></td>
-            <td>${stHtml}</td>
-            <td>
-              <div class="btn-row">
-                ${(s.key_fields || []).length ? `<button class="btn ${s.keys_set ? "btn-secondary" : "btn-primary"} btn-sm src-key-one" data-sid="${esc(s.id)}" title="${s.keys_set ? "Clé enregistrée — cliquer pour la remplacer" : "Clé d'API requise"}">${s.keys_set ? "Clé ✓" : "Clé…"}</button>` : ""}
-                <button class="btn btn-secondary btn-sm src-refresh-one" data-sid="${esc(s.id)}">Collecter</button>
-                ${canDelete ? `<button class="btn btn-danger-ghost btn-sm src-del-one" data-sid="${esc(s.id)}">✕</button>` : ""}
-              </div>
-            </td>
-          </tr>`;
-      }).join("");
+      }
+      const canDelete = s.id.startsWith("custom-");
+      const rowCls = !s.enabled ? "src-disabled" : h.state === "broken" ? "src-down" : h.state === "silent" ? "src-silent" : "";
+      return `
+        <tr class="${rowCls}">
+          <td><input type="checkbox" class="src-toggle" data-sid="${esc(s.id)}" ${s.enabled ? "checked" : ""} style="width:15px;height:15px;cursor:pointer;accent-color:var(--accent-strong)" /></td>
+          <td class="src-name-cell"><strong>${esc(s.name)}</strong><div class="src-id-sub">${esc(s.id)}</div></td>
+          <td><code>${esc(s.type)}</code></td>
+          <td><span class="badge badge-lang">${esc(s.lang || "en")}</span></td>
+          <td class="src-state-cell">${stHtml}</td>
+          <td class="col-actions">
+            <div class="btn-row">
+              ${(s.key_fields || []).length ? `<button class="btn ${s.keys_set ? "btn-secondary" : "btn-primary"} btn-xs src-key-one" data-sid="${esc(s.id)}" title="${s.keys_set ? "Clé enregistrée — cliquer pour la remplacer" : "Clé d'API requise"}">${s.keys_set ? "Clé ✓" : "Clé…"}</button>` : ""}
+              <button class="btn btn-secondary btn-xs src-refresh-one" data-sid="${esc(s.id)}">Collecter</button>
+              ${canDelete ? `<button class="btn btn-danger-ghost btn-xs src-del-one" data-sid="${esc(s.id)}" title="Supprimer">✕</button>` : ""}
+            </div>
+          </td>
+        </tr>`;
+    }).join("");
+  }
+
+  async function loadSourcesView() {
+    try {
+      const data = await api("/api/sources");
+      state.sources = data.sources || [];
+      renderSourcesTable();
 
       const imap = data.imap || {};
       $("#imap-enabled").checked = Boolean(imap.enabled);
@@ -739,16 +867,20 @@
 
   function renderOffersEditor(offers) {
     const wrap = $("#offers-editor");
+    if (!(offers || []).length) {
+      wrap.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:24px">Aucune offre configurée. Clique sur « + Ajouter une offre ».</div>`;
+      return;
+    }
     wrap.innerHTML = (offers || []).map((o, i) => `
       <div class="offer-row" data-offer-idx="${i}">
-        <div class="field-row">
-          <input type="text" class="offer-name" value="${esc(o.name || "")}" placeholder="Nom de l'offre" />
-          <select class="offer-cat" style="max-width:190px">
+        <div class="offer-head">
+          <input type="text" class="offer-name" value="${esc(o.name || "")}" placeholder="Nom de l'offre" aria-label="Nom de l'offre" />
+          <select class="offer-cat" aria-label="Catégorie">
             ${Object.entries(CATEGORY_LABELS).map(([k, lbl]) => `<option value="${k}" ${o.category === k ? "selected" : ""}>${esc(lbl)}</option>`).join("")}
           </select>
-          <button type="button" class="btn btn-danger-ghost btn-sm offer-del" style="max-width:42px">✕</button>
+          <button type="button" class="btn btn-danger-ghost btn-sm btn-icon-only offer-del" title="Supprimer cette offre" aria-label="Supprimer">✕</button>
         </div>
-        <textarea class="offer-pitch" rows="2" placeholder="Pitch court de l'offre…">${esc(o.pitch || "")}</textarea>
+        <textarea class="offer-pitch" rows="3" placeholder="Pitch court de l'offre…">${esc(o.pitch || "")}</textarea>
       </div>`).join("");
   }
 
@@ -829,8 +961,14 @@
   }
 
   function bindEvents() {
-    // Nav
+    // Nav & sous-onglets génériques
     $$(".nav-item").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+    document.addEventListener("click", (e) => {
+      const tabBtn = e.target.closest("[data-tabgroup] .subtab[data-tab]");
+      if (!tabBtn) return;
+      const group = tabBtn.closest("[data-tabgroup]").dataset.tabgroup;
+      switchSubtab(group, tabBtn.dataset.tab);
+    });
 
     // Topbar
     $("#btn-collect-top").addEventListener("click", () => triggerCollect());
@@ -862,15 +1000,18 @@
           state.filters.status = "";
           state.filters.days = 30;
         }
+        state.activeKpi = k;
         syncFilterControls();
         switchView("feed");
       });
     });
 
     // Filtres feed
+    const clearKpi = () => { state.activeKpi = null; syncKpiActive(); };
     let searchDebounce = null;
     $("#f-search").addEventListener("input", (e) => {
       state.filters.search = e.target.value;
+      clearKpi();
       clearTimeout(searchDebounce);
       searchDebounce = setTimeout(loadLeads, 220);
     });
@@ -879,22 +1020,31 @@
         $$("#f-lang-pills .pill").forEach((x) => x.classList.remove("active"));
         p.classList.add("active");
         state.filters.lang = p.dataset.lang;
+        clearKpi();
         loadLeads();
       });
     });
-    $("#f-min-score").addEventListener("change", (e) => { state.filters.min_score = Number(e.target.value); loadLeads(); });
-    $("#f-category").addEventListener("change", (e) => { state.filters.category = e.target.value; loadLeads(); });
-    $("#f-source").addEventListener("change", (e) => { state.filters.source_id = e.target.value; loadLeads(); });
-    $("#f-days").addEventListener("change", (e) => { state.filters.days = Number(e.target.value); loadLeads(); });
-    $("#f-status").addEventListener("change", (e) => { state.filters.status = e.target.value; loadLeads(); });
-    $("#f-sort").addEventListener("change", (e) => { state.filters.sort = e.target.value; loadLeads(); });
+    $("#f-min-score").addEventListener("change", (e) => { state.filters.min_score = Number(e.target.value); clearKpi(); loadLeads(); });
+    $("#f-category").addEventListener("change", (e) => { state.filters.category = e.target.value; clearKpi(); updateMoreFiltersBadge(); loadLeads(); });
+    $("#f-source").addEventListener("change", (e) => { state.filters.source_id = e.target.value; clearKpi(); updateMoreFiltersBadge(); loadLeads(); });
+    $("#f-days").addEventListener("change", (e) => { state.filters.days = Number(e.target.value); clearKpi(); updateMoreFiltersBadge(); loadLeads(); });
+    $("#f-status").addEventListener("change", (e) => { state.filters.status = e.target.value; clearKpi(); loadLeads(); });
+    $("#f-sort").addEventListener("change", (e) => { state.filters.sort = e.target.value; updateMoreFiltersBadge(); loadLeads(); });
     $("#f-starred-btn").addEventListener("click", () => {
       state.filters.starred = !state.filters.starred;
       $("#f-starred-btn").classList.toggle("starred", state.filters.starred);
+      clearKpi();
       loadLeads();
+    });
+    $("#btn-more-filters")?.addEventListener("click", () => {
+      state.moreFiltersOpen = !state.moreFiltersOpen;
+      $("#feed-more-filters")?.classList.toggle("hidden", !state.moreFiltersOpen);
+      $("#btn-more-filters").setAttribute("aria-expanded", state.moreFiltersOpen ? "true" : "false");
+      updateMoreFiltersBadge();
     });
     $("#btn-reset-filters").addEventListener("click", () => {
       state.filters = { search: "", lang: "", min_score: 0, category: "", source_id: "", days: 7, status: "", sort: "score", starred: false };
+      state.activeKpi = null;
       syncFilterControls();
       loadLeads();
     });
@@ -1105,10 +1255,38 @@
 
     // Sources & IMAP
     $("#btn-collect-sources").addEventListener("click", () => triggerCollect());
+    $("#src-search")?.addEventListener("input", (e) => {
+      state.srcSearch = e.target.value;
+      renderSourcesTable();
+    });
+    $$("#src-filter-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        $$("#src-filter-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        state.srcFilter = p.dataset.sfilter || "all";
+        renderSourcesTable();
+      });
+    });
+    const openAddSourceModal = () => {
+      $("#add-source-modal")?.classList.remove("hidden");
+      setTimeout(() => $("#ns-name")?.focus(), 40);
+    };
+    const closeAddSourceModal = () => {
+      $("#add-source-modal")?.classList.add("hidden");
+    };
+    $("#btn-open-add-source")?.addEventListener("click", openAddSourceModal);
+    $("#add-source-close-btn")?.addEventListener("click", closeAddSourceModal);
+    $("#add-source-cancel-btn")?.addEventListener("click", closeAddSourceModal);
+    $("#add-source-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "add-source-modal") closeAddSourceModal();
+    });
     $("#sources-table-body").addEventListener("change", async (e) => {
       const cb = e.target.closest(".src-toggle");
       if (!cb) return;
       await api(`/api/sources/${cb.dataset.sid}`, { method: "PATCH", body: { enabled: cb.checked } });
+      const item = (state.sources || []).find((x) => x.id === cb.dataset.sid);
+      if (item) item.enabled = cb.checked;
+      renderSourcesTable();
       toast(cb.checked ? "Source activée" : "Source désactivée", "ok");
     });
     $("#sources-table-body").addEventListener("click", async (e) => {
@@ -1165,6 +1343,7 @@
           },
         });
         $("#ns-name").value = "";
+        $("#add-source-modal")?.classList.add("hidden");
         toast("Nouvelle source ajoutée !", "ok");
         loadSourcesView();
         populateSourceFilter();
@@ -1426,10 +1605,11 @@
       if (e.key === "Escape") {
         closeLeadDrawer();
         $("#export-modal").classList.add("hidden");
+        $("#add-source-modal")?.classList.add("hidden");
         return;
       }
       if (inInput) return;
-      if (state.view === "prospection") return; // R, A, N et / appartiennent au radar d'annonces
+      if (isProspectionView(state.view)) return; // R, A, N et / appartiennent au radar d'annonces
       if (e.key === "/" ) {
         e.preventDefault();
         switchView("feed");
@@ -1457,6 +1637,25 @@
     })).filter((o) => o.name || o.pitch);
   }
 
+  function syncKpiActive() {
+    $$(".kpi-card").forEach((c) => c.classList.toggle("is-active", Boolean(state.activeKpi && c.dataset.kpi === state.activeKpi)));
+  }
+
+  function updateMoreFiltersBadge() {
+    const f = state.filters;
+    let count = 0;
+    if (f.category) count++;
+    if (f.source_id) count++;
+    if (f.days !== 7) count++;
+    if (f.sort !== "score") count++;
+    const dot = $("#f-more-count");
+    if (dot) {
+      dot.textContent = String(count);
+      dot.classList.toggle("hidden", count === 0);
+    }
+    $("#btn-more-filters")?.classList.toggle("is-active", state.moreFiltersOpen || count > 0);
+  }
+
   function syncFilterControls() {
     const f = state.filters;
     $("#f-search").value = f.search;
@@ -1468,6 +1667,8 @@
     $("#f-sort").value = f.sort;
     $("#f-starred-btn").classList.toggle("starred", f.starred);
     $$("#f-lang-pills .pill").forEach((p) => p.classList.toggle("active", p.dataset.lang === f.lang));
+    updateMoreFiltersBadge();
+    syncKpiActive();
   }
 
   // --------------------------------------------------------------------------- Boot

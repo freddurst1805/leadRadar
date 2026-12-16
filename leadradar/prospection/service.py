@@ -965,7 +965,7 @@ class ProspectionService:
 
     # ------------------------------------------------------------------ Historique des recherches
 
-    def list_searches(self) -> list[dict[str, Any]]:
+    def list_searches(self, *, scope: str = "") -> list[dict[str, Any]]:
         """Recherches enregistrées, de la plus récente à la plus ancienne, avec leurs compteurs."""
         # Les recherches faites avant l'ajout de l'historique n'ont pas de fiche : on la reconstitue depuis leur nom.
         known = {s["label"] for s in self.store.list_searches()}
@@ -979,7 +979,7 @@ class ProspectionService:
                 self.store.record_search(label, kind="place", trade_id=by_label[trade_label], place=place, count_run=False)
             else:
                 self.store.record_search(label, kind="urls", count_run=False)
-        return self.store.list_searches()
+        return self.store.list_searches(scope=scope)
 
     def run_search(self, search_id: str) -> bool:
         """Relance une recherche enregistrée : nouveaux commerces ajoutés, anciens diagnostiqués à nouveau."""
@@ -1275,15 +1275,18 @@ class ProspectionService:
                     }
                 if sub == "status":
                     jc = self.store.job_counts()
+                    scope = q("scope") if q("scope") in ("sites", "agencies") else ""
+                    inc_na = q("include_not_agency", "1") != "0"
                     return 200, {
                         "job": self.job,
-                        "counts": self.store.counts(),
+                        "counts": self.store.counts(scope=scope, include_not_agency=inc_na),
                         "outreach": self.store.outreach_summary(),
                         "queue": {"pending": jc.get("pending", 0), "paused": jc.get("paused", 0), "running": jc.get("running", 0)},
                         "jobs": self.store.list_jobs(limit=12),
                     }
                 if sub == "validation-queue":
-                    items = self.store.validation_queue(limit=int(q("limit", "60") or 60))
+                    scope = q("scope") if q("scope") in ("sites", "agencies") else ""
+                    items = self.store.validation_queue(limit=int(q("limit", "60") or 60), scope=scope)
                     # Garantit que chaque fiche a bien ses brouillons prêts (avec signature) sans écrire inutilement.
                     for it in items:
                         if not it.get("sequence_rows"):
@@ -1306,15 +1309,19 @@ class ProspectionService:
                     return 200, {"suppressions": self.store.list_suppressions()}
                 if sub == "searches":
                     labels = {t["id"]: t["label"] for t in finder.TRADES}
-                    rows = self.list_searches()
+                    scope = q("scope") if q("scope") in ("sites", "agencies") else ""
+                    rows = self.list_searches(scope=scope)
                     for row in rows:
                         row["trade_label"] = labels.get(row["trade_id"], "")
                     return 200, {"searches": rows}
                 if sub == "prospects":
+                    scope = q("scope") if q("scope") in ("sites", "agencies") else ""
+                    inc_na = q("include_not_agency", "1") != "0"
                     rows = self.store.list(
                         status=q("status"), campaign=q("campaign"), min_score=int(q("min", "0") or 0),
                         search=q("q").strip(), kind=q("kind"), email_filter=q("email"),
                         ai_filter=q("ai"), playbook=q("playbook"),
+                        scope=scope, include_not_agency=inc_na,
                     )
                     return 200, {"prospects": rows, "total": len(rows)}
                 m = re.fullmatch(r"prospects/([a-f0-9]{16})", sub)
