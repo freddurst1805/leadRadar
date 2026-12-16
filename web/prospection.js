@@ -288,6 +288,11 @@
       p.classList.toggle("hidden", p.dataset.pxpanel !== sec);
     });
     $("#px-go-new-search")?.classList.toggle("hidden", sec !== "prospects");
+    const activePanel = root.querySelector(`[data-pxpanel="${sec}"]`);
+    if (activePanel) {
+      activePanel.scrollTop = 0;
+      activePanel.querySelectorAll(".px-list, .px-val-left, .px-val-right").forEach((el) => { el.scrollTop = 0; });
+    }
 
     if (sec === "validation") {
       if (!opts.skipLoad) openValidationQueue(true);
@@ -333,7 +338,7 @@
         <div class="px-result hidden" id="px-result"></div>
 
         <!-- SOUS-VUE 1 : PROSPECTS -->
-        <div data-pxpanel="prospects" style="display:flex;flex-direction:column;gap:12px">
+        <div data-pxpanel="prospects" class="px-panel px-panel-prospects">
           <div class="px-toolbar">
             <div class="px-tabs" id="px-tabs"></div>
             <div class="px-filters">
@@ -373,7 +378,7 @@
         </div>
 
         <!-- SOUS-VUE 2 : RECHERCHES & HISTORIQUE -->
-        <div data-pxpanel="search" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+        <div data-pxpanel="search" class="px-panel px-panel-scroll hidden">
           <section class="px-finder">
             <div class="px-finder-head">
               <div>
@@ -506,12 +511,12 @@
         </div>
 
         <!-- SOUS-VUE 3 : FILE DE VALIDATION -->
-        <div data-pxpanel="validation" class="hidden">
+        <div data-pxpanel="validation" class="px-panel px-panel-validation hidden">
           <section class="px-val" id="px-val"></section>
         </div>
 
         <!-- SOUS-VUE 4 : RÉGLAGES & IA PROSPECTION -->
-        <div data-pxpanel="settings" class="hidden">
+        <div data-pxpanel="settings" class="px-panel px-panel-scroll hidden">
           <div class="info-hint">
             <span><strong>Partagé entre Diagnostic de sites et Agences web :</strong> ces réglages (playbooks, compte SMTP/IMAP d'envoi, quotas, signatures, exclusions) s'appliquent à toute la prospection directe et restent indépendants du Radar d'annonces.</span>
           </div>
@@ -696,7 +701,7 @@
     $("#px-show-not-agency")?.addEventListener("change", async (e) => {
       st.includeNotAgency = Boolean(e.target.checked);
       await refreshStatus();
-      await loadList();
+      await loadList({ reset: true });
     });
 
     root.querySelectorAll(".px-mode").forEach((btn) =>
@@ -898,7 +903,7 @@
           renderTabs();
           renderHistory();
           setSection("prospects");
-          await loadList();
+          await loadList({ reset: true });
           window.scrollTo({ top: 0, behavior: "smooth" });
         } else if (btn.dataset.act === "run") {
           await api(`searches/${search.id}/run`, { method: "POST", body: {} });
@@ -923,10 +928,10 @@
       }
     });
 
-    $("#px-campaign").addEventListener("change", (e) => { st.filters.campaign = e.target.value; renderHistory(); loadList(); });
-    $("#px-min").addEventListener("change", (e) => { st.filters.min = Number(e.target.value); loadList(); });
-    $("#px-email-filter").addEventListener("change", (e) => { st.filters.email = e.target.value; loadList(); });
-    $("#px-ai-filter").addEventListener("change", (e) => { st.filters.ai = e.target.value; loadList(); });
+    $("#px-campaign").addEventListener("change", (e) => { st.filters.campaign = e.target.value; renderHistory(); loadList({ reset: true }); });
+    $("#px-min").addEventListener("change", (e) => { st.filters.min = Number(e.target.value); loadList({ reset: true }); });
+    $("#px-email-filter").addEventListener("change", (e) => { st.filters.email = e.target.value; loadList({ reset: true }); });
+    $("#px-ai-filter").addEventListener("change", (e) => { st.filters.ai = e.target.value; loadList({ reset: true }); });
 
     const runQualify = async (crawlOnly) => {
       try {
@@ -1053,7 +1058,7 @@
     let typing = null;
     $("#px-q").addEventListener("input", (e) => {
       clearTimeout(typing);
-      typing = setTimeout(() => { st.filters.q = e.target.value.trim(); loadList(); }, 220);
+      typing = setTimeout(() => { st.filters.q = e.target.value.trim(); loadList({ reset: true }); }, 220);
     });
 
     $("#px-list").addEventListener("click", (e) => {
@@ -1077,7 +1082,7 @@
       return `<button class="px-tab${st.filters.status === t.id ? " active" : ""}${warn}" data-tab="${t.id}">${esc(t.label)}<span>${n}</span></button>`;
     }).join("");
     $("#px-tabs").querySelectorAll(".px-tab").forEach((b) =>
-      b.addEventListener("click", () => { st.filters.status = b.dataset.tab; renderTabs(); loadList(); })
+      b.addEventListener("click", () => { st.filters.status = b.dataset.tab; renderTabs(); loadList({ reset: true }); })
     );
 
     const sel = $("#px-campaign");
@@ -1612,7 +1617,7 @@
 
   // ------------------------------------------------------------------ Liste
 
-  async function loadList() {
+  async function loadList({ reset = false } = {}) {
     const reqSeq = ++st.listSeq;
     const reqScope = st.scope;
     const f = st.filters;
@@ -1632,6 +1637,10 @@
       st.rows = data.prospects;
       st.rowsByScope[reqScope] = st.rows;
       renderList();
+      if (reset) {
+        const list = $("#px-list");
+        if (list) list.scrollTop = 0;
+      }
     } catch (err) {
       if (reqSeq === st.listSeq) toast(err.message, "err");
     }
@@ -2247,6 +2256,7 @@
         if (cached) {
           st.rows = cached;
           renderList();
+          if (listEl) listEl.scrollTop = 0;
         } else if (listEl) {
           st.rows = [];
           listEl.innerHTML = `<div class="px-empty">Chargement…</div>`;

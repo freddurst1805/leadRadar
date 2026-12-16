@@ -246,12 +246,16 @@
       st.lang = pill.dataset.dlang;
       renderPills();
       renderGroups();
+      const groups = $("#directory-groups");
+      if (groups) groups.scrollTop = 0;
     });
 
     $("#dir-toolbar").addEventListener("input", (e) => {
       if (e.target.id !== "dir-q") return;
       st.q = e.target.value.trim();
       renderGroups();
+      const groups = $("#directory-groups");
+      if (groups) groups.scrollTop = 0;
     });
 
     $("#dir-toolbar").addEventListener("click", (e) => {

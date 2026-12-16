@@ -161,6 +161,18 @@
     });
   }
 
+  const SCROLLABLE_SEL = ".feed-scroll, .subpanel:not(.hidden), .table-wrap, .kanban-col-body, .manual-daily-grid, .setup-imap-grid, #directory-groups, .px-list, .px-panel-scroll, .px-val-left, .px-val-right";
+
+  function resetScroll(el) {
+    if (el) el.scrollTop = 0;
+  }
+
+  function resetContainerScrolls(container) {
+    if (!container) return;
+    resetScroll(container);
+    container.querySelectorAll(SCROLLABLE_SEL).forEach(resetScroll);
+  }
+
   function switchSubtab(group, tab) {
     const bar = document.querySelector(`[data-tabgroup="${group}"]`);
     if (bar) {
@@ -173,6 +185,7 @@
     document.querySelectorAll(`[data-panel^="${group}:"]`).forEach((p) => {
       p.classList.toggle("hidden", p.dataset.panel !== `${group}:${tab}`);
     });
+    resetContainerScrolls(document.querySelector(`[data-panel="${group}:${tab}"]`));
     if (group === "manual") {
       $("#btn-reset-daily")?.classList.toggle("hidden", tab !== "daily");
     }
@@ -202,6 +215,7 @@
     // Les outils hébergés (prospection.js) ont leur propre page : on les prévient, sans rien savoir d'eux.
     document.body.classList.toggle("tool-prospection", isPx);
     document.dispatchEvent(new CustomEvent("leadradar:view", { detail: { view } }));
+    resetContainerScrolls(document.getElementById(`view-${domView}`));
     window.scrollTo(0, 0);
 
     if (view === "feed") loadLeads();
@@ -375,7 +389,7 @@
     }
   }
 
-  async function loadLeads() {
+  async function loadLeads({ reset = false } = {}) {
     const f = state.filters;
     const qs = new URLSearchParams();
     if (f.min_score > 0) qs.set("min_score", String(f.min_score));
@@ -397,6 +411,7 @@
       state.leads = data.leads || [];
       state.totalLeads = data.total || 0;
       renderLeads();
+      if (reset) resetScroll($("#feed-scroll"));
     } catch (e) {
       toast(`Erreur chargement leads : ${e.message}`, "err");
     }
@@ -498,23 +513,25 @@
               <span class="kanban-col-title"><span class="kanban-dot kanban-dot-${esc(col)}"></span>${esc(STATUS_LABELS[col])}</span>
               <span class="badge num">${items.length}</span>
             </div>
-            ${items.length ? items.map((ld) => `
-              <div class="kanban-card" data-id="${esc(ld.id)}">
-                <div class="lead-top" style="margin-bottom:0">
-                  <span class="badge badge-lang">${esc(ld.lang)}</span>
-                  <span class="badge num">${ld.effective_score}/10</span>
-                  ${ld.estimated_value ? `<span class="badge badge-cat-freelance">${esc(ld.estimated_value)}</span>` : ""}
+            <div class="kanban-col-body">
+              ${items.length ? items.map((ld) => `
+                <div class="kanban-card" data-id="${esc(ld.id)}">
+                  <div class="lead-top" style="margin-bottom:0">
+                    <span class="badge badge-lang">${esc(ld.lang)}</span>
+                    <span class="badge num">${ld.effective_score}/10</span>
+                    ${ld.estimated_value ? `<span class="badge badge-cat-freelance">${esc(ld.estimated_value)}</span>` : ""}
+                  </div>
+                  <div class="kanban-card-title" title="${esc(ld.title)}">${esc(ld.title)}</div>
+                  <div class="kanban-card-src" title="${esc(ld.source_name)}">${esc(ld.source_name)}${ld.follow_up_date ? ` · ${esc(ld.follow_up_date)}` : ""}</div>
+                  ${ld.notes ? `<div class="kanban-card-note">${esc(ld.notes)}</div>` : ""}
+                  <div class="kanban-card-actions" data-stop-open="1">
+                    ${prevCol ? `<button class="icon-btn" data-move="${esc(prevCol)}" data-id="${esc(ld.id)}" title="Étape précédente">←</button>` : `<span></span>`}
+                    <a class="icon-btn" href="${esc(ld.external_url)}" target="_blank" rel="noopener" title="Ouvrir">↗</a>
+                    ${nextCol ? `<button class="icon-btn" data-move="${esc(nextCol)}" data-id="${esc(ld.id)}" title="Étape suivante">→</button>` : `<span></span>`}
+                  </div>
                 </div>
-                <div class="kanban-card-title" title="${esc(ld.title)}">${esc(ld.title)}</div>
-                <div class="kanban-card-src" title="${esc(ld.source_name)}">${esc(ld.source_name)}${ld.follow_up_date ? ` · ${esc(ld.follow_up_date)}` : ""}</div>
-                ${ld.notes ? `<div class="kanban-card-note">${esc(ld.notes)}</div>` : ""}
-                <div class="kanban-card-actions" data-stop-open="1">
-                  ${prevCol ? `<button class="icon-btn" data-move="${esc(prevCol)}" data-id="${esc(ld.id)}" title="Étape précédente">←</button>` : `<span></span>`}
-                  <a class="icon-btn" href="${esc(ld.external_url)}" target="_blank" rel="noopener" title="Ouvrir">↗</a>
-                  ${nextCol ? `<button class="icon-btn" data-move="${esc(nextCol)}" data-id="${esc(ld.id)}" title="Étape suivante">→</button>` : `<span></span>`}
-                </div>
-              </div>
-            `).join("") : `<div class="kanban-empty">Aucun lead</div>`}
+              `).join("") : `<div class="kanban-empty">Aucun lead</div>`}
+            </div>
           </div>`;
       }).join("");
     } catch (e) {
@@ -1015,12 +1032,13 @@
 
     // Filtres feed
     const clearKpi = () => { state.activeKpi = null; syncKpiActive(); };
+    const reloadFilteredLeads = () => loadLeads({ reset: true });
     let searchDebounce = null;
     $("#f-search").addEventListener("input", (e) => {
       state.filters.search = e.target.value;
       clearKpi();
       clearTimeout(searchDebounce);
-      searchDebounce = setTimeout(loadLeads, 220);
+      searchDebounce = setTimeout(reloadFilteredLeads, 220);
     });
     $$("#f-lang-pills .pill").forEach((p) => {
       p.addEventListener("click", () => {
@@ -1028,20 +1046,20 @@
         p.classList.add("active");
         state.filters.lang = p.dataset.lang;
         clearKpi();
-        loadLeads();
+        reloadFilteredLeads();
       });
     });
-    $("#f-min-score").addEventListener("change", (e) => { state.filters.min_score = Number(e.target.value); clearKpi(); loadLeads(); });
-    $("#f-category").addEventListener("change", (e) => { state.filters.category = e.target.value; clearKpi(); updateMoreFiltersBadge(); loadLeads(); });
-    $("#f-source").addEventListener("change", (e) => { state.filters.source_id = e.target.value; clearKpi(); updateMoreFiltersBadge(); loadLeads(); });
-    $("#f-days").addEventListener("change", (e) => { state.filters.days = Number(e.target.value); clearKpi(); updateMoreFiltersBadge(); loadLeads(); });
-    $("#f-status").addEventListener("change", (e) => { state.filters.status = e.target.value; clearKpi(); loadLeads(); });
-    $("#f-sort").addEventListener("change", (e) => { state.filters.sort = e.target.value; updateMoreFiltersBadge(); loadLeads(); });
+    $("#f-min-score").addEventListener("change", (e) => { state.filters.min_score = Number(e.target.value); clearKpi(); reloadFilteredLeads(); });
+    $("#f-category").addEventListener("change", (e) => { state.filters.category = e.target.value; clearKpi(); updateMoreFiltersBadge(); reloadFilteredLeads(); });
+    $("#f-source").addEventListener("change", (e) => { state.filters.source_id = e.target.value; clearKpi(); updateMoreFiltersBadge(); reloadFilteredLeads(); });
+    $("#f-days").addEventListener("change", (e) => { state.filters.days = Number(e.target.value); clearKpi(); updateMoreFiltersBadge(); reloadFilteredLeads(); });
+    $("#f-status").addEventListener("change", (e) => { state.filters.status = e.target.value; clearKpi(); reloadFilteredLeads(); });
+    $("#f-sort").addEventListener("change", (e) => { state.filters.sort = e.target.value; updateMoreFiltersBadge(); reloadFilteredLeads(); });
     $("#f-starred-btn").addEventListener("click", () => {
       state.filters.starred = !state.filters.starred;
       $("#f-starred-btn").classList.toggle("starred", state.filters.starred);
       clearKpi();
-      loadLeads();
+      reloadFilteredLeads();
     });
     $("#btn-more-filters")?.addEventListener("click", () => {
       state.moreFiltersOpen = !state.moreFiltersOpen;
@@ -1053,7 +1071,7 @@
       state.filters = { search: "", lang: "", min_score: 0, category: "", source_id: "", days: 7, status: "", sort: "score", starred: false };
       state.activeKpi = null;
       syncFilterControls();
-      loadLeads();
+      reloadFilteredLeads();
     });
 
     // Click sur les cartes leads (délégation)
@@ -1256,6 +1274,7 @@
         $$("#setup-lang-pills .pill").forEach((x) => x.classList.remove("active"));
         p.classList.add("active");
         state.setupLang = p.dataset.slang;
+        resetScroll($("#manual-setup-imap"));
         loadManualHubView();
       });
     });
@@ -1265,6 +1284,7 @@
     $("#src-search")?.addEventListener("input", (e) => {
       state.srcSearch = e.target.value;
       renderSourcesTable();
+      resetScroll($('[data-panel="sources:auto"] .table-wrap'));
     });
     $$("#src-filter-pills .pill").forEach((p) => {
       p.addEventListener("click", () => {
@@ -1272,6 +1292,7 @@
         p.classList.add("active");
         state.srcFilter = p.dataset.sfilter || "all";
         renderSourcesTable();
+        resetScroll($('[data-panel="sources:auto"] .table-wrap'));
       });
     });
     const openAddSourceModal = () => {
@@ -1617,10 +1638,15 @@
       }
       if (inInput) return;
       if (isProspectionView(state.view)) return; // R, A, N et / appartiennent au radar d'annonces
-      if (e.key === "/" ) {
+      if (e.key === "/") {
         e.preventDefault();
-        switchView("feed");
-        $("#f-search").focus();
+        if (state.view !== "feed") switchView("feed");
+        setTimeout(() => {
+          const input = $("#f-search");
+          if (!input) return;
+          input.focus({ preventScroll: true });
+          input.select();
+        }, 0);
       } else if (e.key.toLowerCase() === "r") {
         e.preventDefault();
         triggerCollect();

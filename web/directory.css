@@ -9,7 +9,7 @@
 .dirx-on { border-color: var(--accent-border); color: var(--accent); background: var(--accent-bg); }
 .dirx-filter-bar {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+  gap: 12px; flex-wrap: wrap; flex-shrink: 0; margin-bottom: 12px;
 }
 
 .dirx-group-head {

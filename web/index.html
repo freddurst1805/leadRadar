@@ -178,36 +178,38 @@
         </div>
       </header>
 
-      <!-- Bandeau KPI (affiché uniquement sur le Fil prioritaire) -->
-      <section class="kpi-grid" id="kpi-strip">
-        <button class="kpi-card kpi-hot" data-kpi="hot">
-          <div class="kpi-label">Leads chauds (≥ <span id="kpi-threshold">7</span>)</div>
-          <div class="kpi-value" id="kpi-hot">0</div>
-          <div class="kpi-sub"><span id="kpi-new-high">0</span> nouveaux à traiter</div>
-        </button>
-        <button class="kpi-card" data-kpi="today">
-          <div class="kpi-label">Chauds (24h)</div>
-          <div class="kpi-value" id="kpi-today">0</div>
-          <div class="kpi-sub"><span id="kpi-total">0</span> leads actifs en base</div>
-        </button>
-        <button class="kpi-card" data-kpi="pipeline">
-          <div class="kpi-label">Pipeline CRM actif</div>
-          <div class="kpi-value" id="kpi-pipeline">0</div>
-          <div class="kpi-sub"><span id="kpi-won">0</span> gagné(s)</div>
-        </button>
-        <button class="kpi-card" data-kpi="ai">
-          <div class="kpi-label">Qualifiés par l'IA</div>
-          <div class="kpi-value" id="kpi-ai">0</div>
-          <div class="kpi-sub" id="kpi-langs">FR · EN · ES · PT</div>
-        </button>
-      </section>
-
       <!-- OUTIL PROSPECTION (rendu entièrement par prospection.js) -->
       <section class="view" id="view-prospection"></section>
 
       <!-- VUE 1 : FIL PRIORITAIRE -->
       <section class="view active" id="view-feed">
-        <div class="filters-bar">
+        <div class="feed-scroll" id="feed-scroll">
+          <!-- Bandeau KPI (défile avec le fil pour laisser toute la hauteur aux annonces) -->
+          <section class="kpi-grid" id="kpi-strip">
+            <button class="kpi-card kpi-hot" data-kpi="hot">
+              <div class="kpi-label">Leads chauds (≥ <span id="kpi-threshold">7</span>)</div>
+              <div class="kpi-value" id="kpi-hot">0</div>
+              <div class="kpi-sub"><span id="kpi-new-high">0</span> nouveaux à traiter</div>
+            </button>
+            <button class="kpi-card" data-kpi="today">
+              <div class="kpi-label">Chauds (24h)</div>
+              <div class="kpi-value" id="kpi-today">0</div>
+              <div class="kpi-sub"><span id="kpi-total">0</span> leads actifs en base</div>
+            </button>
+            <button class="kpi-card" data-kpi="pipeline">
+              <div class="kpi-label">Pipeline CRM actif</div>
+              <div class="kpi-value" id="kpi-pipeline">0</div>
+              <div class="kpi-sub"><span id="kpi-won">0</span> gagné(s)</div>
+            </button>
+            <button class="kpi-card" data-kpi="ai">
+              <div class="kpi-label">Qualifiés par l'IA</div>
+              <div class="kpi-value" id="kpi-ai">0</div>
+              <div class="kpi-sub" id="kpi-langs">FR · EN · ES · PT</div>
+            </button>
+          </section>
+
+          <div class="feed-sticky-head">
+            <div class="filters-bar">
           <div class="filters-primary">
             <div class="search-group">
               <span class="search-ico" aria-hidden="true">
@@ -274,11 +276,13 @@
         </div>
 
         <div class="feed-meta-bar">
-          <span id="feed-count">Chargement…</span>
-          <button class="link-btn" id="btn-reset-filters">Réinitialiser les filtres</button>
-        </div>
+              <span id="feed-count">Chargement…</span>
+              <button class="link-btn" id="btn-reset-filters">Réinitialiser les filtres</button>
+            </div>
+          </div>
 
-        <div class="leads-list" id="leads-list"></div>
+          <div class="leads-list" id="leads-list"></div>
+        </div>
       </section>
 
       <!-- VUE 2 : PIPELINE CRM (KANBAN) -->
@@ -287,7 +291,7 @@
       </section>
 
       <!-- VUE 3 : CAPTURER UN LEAD -->
-      <section class="view" id="view-capture">
+      <section class="view view-scroll" id="view-capture">
         <div class="capture-layout">
           <div class="card">
             <h2>Nouveau message repéré</h2>
@@ -547,7 +551,7 @@
         </div>
 
         <div class="subpanel hidden" data-panel="directory:perf">
-          <div class="card" id="source-perf-card" style="padding:0;overflow:hidden">
+          <div class="card table-card" id="source-perf-card">
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
@@ -596,7 +600,7 @@
               <button class="pill" data-sfilter="disabled">Désactivées</button>
             </div>
           </div>
-          <div class="card" style="padding:0;overflow:hidden">
+          <div class="card table-card">
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
